@@ -49,6 +49,11 @@ final class ByteStore {
 
     deinit { release() }
 
+    // Aligned reads (the swipe cache keeps its sections 4-byte aligned; the store's base is page-aligned or 8).
+    @inline(__always) func i16(_ o: Int) -> Int16 { base.load(fromByteOffset: o, as: Int16.self) }
+    @inline(__always) func i32(_ o: Int) -> Int32 { base.load(fromByteOffset: o, as: Int32.self) }
+    @inline(__always) func f32(_ o: Int) -> Float { base.load(fromByteOffset: o, as: Float.self) }
+
     @inline(__always) func u8(_ o: Int) -> Int { Int(base.load(fromByteOffset: o, as: UInt8.self)) }
     @inline(__always) func u16(_ o: Int) -> Int { u8(o) | (u8(o + 1) << 8) }
     @inline(__always) func u24(_ o: Int) -> Int { u8(o) | (u8(o + 1) << 8) | (u8(o + 2) << 16) }

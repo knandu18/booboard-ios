@@ -108,6 +108,25 @@ final class KeyboardScreenshots: XCTestCase {
                 shot("12-forgot-all")
             }
         }
+
+        // Swipe typing: wait until the word paths are built (first use), then swipe a few short words.
+        let status = app.descendants(matching: .any)["swipe-status"]
+        let deadline = Date().addingTimeInterval(150)
+        while status.label != "ready" && Date() < deadline { sleep(2) }
+        note("swipe status: \(status.label)")
+        board.tap("key-space")
+        for (from, to) in [("t", "o"), ("i", "t"), ("g", "o")] {
+            let a = app.descendants(matching: .any)["key-\(from)"]
+            let b = app.descendants(matching: .any)["key-\(to)"]
+            a.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                .press(forDuration: 0.05, thenDragTo: b.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)))
+            sleep(1)
+        }
+        shot("13-swiped")
+        let swiped = field.value as? String ?? ""
+        note("after swipes: \(swiped)")
+        note("bar after swipes: " + barLabels().joined(separator: " | "))
+        XCTAssertTrue(swiped.hasSuffix("to it go "), "swiped words")
     }
 
     private func barLabels() -> [String] {

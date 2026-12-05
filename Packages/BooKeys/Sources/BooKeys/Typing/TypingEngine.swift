@@ -68,6 +68,12 @@ public final class TypingEngine {
     public var autocorrectEnabled = true
     public var learningEnabled = true
 
+    /// Swipe typing; nil until its word paths are ready.
+    public var swipeDecoder: SwipeDecoder?
+    /// The last swiped word while it is still right before the cursor: the bar shows the other guesses, picking one
+    /// swaps it in, and delete removes the whole word.
+    private var lastSwipe: (lead: String, word: String, candidates: [String])?
+
     /// Tap points of the word being typed, one per character.
     private var taps: [KeyPoint?] = []
     private var tapsWord = ""
@@ -82,6 +88,23 @@ public final class TypingEngine {
     }
 
     public func press(_ key: Key, at point: KeyPoint? = nil, before: String?, now: Double) -> [TextEdit] {
+        // Right after a swipe: delete takes the whole word, and punctuation goes before the automatic space.
+        if let s = activeSwipe(before), let before {
+            switch key.kind {
+            case .delete:
+                lastSwipe = nil
+                return Array(repeating: TextEdit.deleteBackward, count: (s.lead + s.word + " ").count)
+            case .character(let c) where Self.wordEnders.contains(c):
+                lastSwipe = nil
+                return [.deleteBackward] + state.press(key.kind, before: String(before.dropLast()), at: now)
+            case .shift, .layer, .globe:
+                break
+            default:
+                lastSwipe = nil
+            }
+        } else if key.kind != .shift, key.kind != .globe {
+            if case .layer = key.kind {} else { lastSwipe = nil }
+        }
         let word = TextContext.currentWord(before)
         switch key.kind {
         case .delete:
@@ -135,9 +158,48 @@ public final class TypingEngine {
         }
     }
 
+    /// True when a swipe can be decoded here: letters showing, suggestions allowed, word paths ready.
+    public var canSwipe: Bool {
+        swipeDecoder != nil && predictor != nil && suggestionsEnabled && state.layer == .letters
+    }
+
+    /// A swipe over the letters, in key-area points on a board [width] points wide. Puts in the best word with a
+    /// space before it when needed and one after it, cased by shift; the bar then offers the other guesses.
+    public func swipe(_ path: [KeyPoint], width: Double, before: String?) -> [TextEdit] {
+        guard canSwipe, let decoder = swipeDecoder, let predictor else { return [] }
+        let typing = TextContext.currentWord(before)
+        let previous = typing.isEmpty ? TextContext.previousWord(before) : typing
+        var words = predictor.rankSwipe(decoder.decode(path, width: width), previous: previous)
+        guard !words.isEmpty else { return [] }
+        switch state.shift {
+        case .on: words = words.map { TextFold.capitalize($0) }
+        case .locked: words = words.map { $0.uppercased() }
+        case .off: break
+        }
+        let word = words[0]
+        let last = before?.last
+        let needsLead = last.map { $0.isLetter || $0.isNumber || Self.wordEnders.contains(String($0)) } ?? false
+        let lead = needsLead ? " " : ""
+        lastCorrection = nil
+        commit(word, before: (before ?? "") + lead)
+        lastSwipe = (lead, word, words)
+        return [.insert(lead + word + " ")]
+    }
+
+    private func activeSwipe(_ before: String?) -> (lead: String, word: String, candidates: [String])? {
+        guard let s = lastSwipe, let before, before.hasSuffix(s.lead + s.word + " ") else { return nil }
+        return s
+    }
+
     /// The user tapped a slot of the bar.
     public func pick(_ item: BarItem, before: String?) -> [TextEdit] {
         lastCorrection = nil
+        if let s = activeSwipe(before) {
+            // Swap the swiped word for another guess.
+            lastSwipe = (s.lead, item.text, s.candidates)
+            return Array(repeating: TextEdit.deleteBackward, count: (s.word + " ").count) + [.insert(item.text + " ")]
+        }
+        lastSwipe = nil
         let word = TextContext.currentWord(before)
         switch item.role {
         case .prediction:
@@ -175,6 +237,12 @@ public final class TypingEngine {
             bar = [nil, nil, nil]
             return
         }
+        if let s = activeSwipe(before) {
+            let others = s.candidates.filter { $0 != s.word }.map { BarItem($0, role: .candidate) }
+            bar = [others.first, BarItem(s.word, role: .candidate), others.count > 1 ? others[1] : nil]
+            return
+        }
+        lastSwipe = nil
         let word = TextContext.currentWord(before)
         if word.isEmpty {
             // Between words: next-word predictions (only after a space, or at the start).

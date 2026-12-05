@@ -294,6 +294,31 @@ public final class Predictor {
         noCorrect.removeAll()
     }
 
+    // MARK: - Swipe
+
+    /// Orders swipe candidates with the language model, as the Android app does: geometry + 0.3 * log P(word |
+    /// previous word). Blocked words are dropped. Best first.
+    public func rankSwipe(_ candidates: [SwipeDecoder.Candidate], previous: String?, max: Int = 6) -> [String] {
+        let prevId = previous.map { dict.idOf($0) } ?? -1
+        var scored: [(Double, String)] = []
+        var seen = Set<String>()
+        for c in candidates {
+            let key = TextFold.key(c.word)
+            if learned.blocked.contains(key) || !seen.insert(key).inserted { continue }
+            let lp = c.id >= 0 ? lm(prevId, previous != nil, c.id) : c.logProb
+            scored.append((c.geo + 0.3 * lp, c.word))
+        }
+        return scored.sorted { $0.0 > $1.0 }.prefix(max).map(\.1)
+    }
+
+    /// The user's own known words that are not in the dictionary, for swiping, with their log probability.
+    public func swipeLearnedWords() -> [(word: String, logProb: Double)] {
+        let day = today()
+        return learned.words.values
+            .filter { $0.novel && $0.commits >= LearnedData.commitsToKnow && !learned.blocked.contains(TextFold.key($0.surface)) }
+            .map { (word: $0.surface, logProb: min(-2.0, -9.0 + 0.8 * log(Swift.max(1.0, $0.scoreAt(day))))) }
+    }
+
     // MARK: - Next word
 
     private static let starters = ["I", "The", "Thanks", "Hi", "Hey", "Yes", "What", "How"]

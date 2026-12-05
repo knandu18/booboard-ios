@@ -28,16 +28,86 @@ public struct KeyboardView: View {
                 let placed = Metrics.frames(rows: rows, width: width).map { PlacedKey(key: $0.key, rect: $0.rect) }
                 ZStack(alignment: .topLeading) {
                     ForEach(placed) { item in
-                        KeyCap(key: item.key, rect: item.rect, boardWidth: width, shift: model.state.shift, model: model)
+                        KeyCap(key: item.key, shift: model.state.shift, pressed: model.pressed.contains(item.key.id), model: model)
                             .frame(width: CGFloat(item.rect.width), height: CGFloat(item.rect.height))
                             .position(x: CGFloat(item.rect.midX), y: CGFloat(item.rect.midY))
                     }
+                    TrailView(trail: model.trail)
+                        .allowsHitTesting(false)
+                    // One touch layer over all keys, so a finger can slide across them (swipe) and fast two-thumb
+                    // typing keeps its order.
+                    TouchSurface { event in model.touch(event, placed: placed, width: width) }
+                    // For tests: whether swipe typing is ready (its word paths are built once, in the background).
+                    Text(model.swipeReady ? "ready" : "building")
+                        .font(.system(size: 1))
+                        .opacity(0.02)
+                        .frame(width: 2, height: 2)
+                        .allowsHitTesting(false)
+                        .accessibilityIdentifier("swipe-status")
                 }
             }
             .frame(height: CGFloat(Metrics.height))
         }
         .background(GlassBoard())
         .frame(height: CGFloat(Metrics.totalHeight))
+    }
+}
+
+/// The lime line a swipe leaves behind the finger.
+struct TrailView: View {
+    @ObservedObject var trail: SwipeTrail
+
+    var body: some View {
+        Path { p in
+            guard let first = trail.points.first else { return }
+            p.move(to: first)
+            for q in trail.points.dropFirst() { p.addLine(to: q) }
+        }
+        .stroke(BooColors.lime.opacity(0.85), style: StrokeStyle(lineWidth: 6, lineCap: .round, lineJoin: .round))
+    }
+}
+
+/// The points of the swipe in progress (its own object, so the keys are not redrawn on every finger move).
+public final class SwipeTrail: ObservableObject {
+    @Published public var points: [CGPoint] = []
+}
+
+/// A touch on the key area.
+struct TouchEvent {
+    enum Phase { case began, moved, ended, cancelled }
+    let id: ObjectIdentifier
+    let phase: Phase
+    let point: CGPoint
+}
+
+/// A plain UIKit view that reports every touch (several at once) with its position.
+struct TouchSurface: UIViewRepresentable {
+    let onEvent: (TouchEvent) -> Void
+
+    func makeUIView(context: Context) -> TouchView {
+        let view = TouchView()
+        view.isMultipleTouchEnabled = true
+        view.backgroundColor = .clear
+        view.isAccessibilityElement = false
+        view.onEvent = onEvent
+        return view
+    }
+
+    func updateUIView(_ view: TouchView, context: Context) {
+        view.onEvent = onEvent
+    }
+
+    final class TouchView: UIView {
+        var onEvent: (TouchEvent) -> Void = { _ in }
+
+        private func send(_ touches: Set<UITouch>, _ phase: TouchEvent.Phase) {
+            for t in touches { onEvent(TouchEvent(id: ObjectIdentifier(t), phase: phase, point: t.location(in: self))) }
+        }
+
+        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) { send(touches, .began) }
+        override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) { send(touches, .moved) }
+        override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) { send(touches, .ended) }
+        override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { send(touches, .cancelled) }
     }
 }
 
@@ -160,17 +230,12 @@ struct GlassBoard: View {
     }
 }
 
-/// One key: draws itself, and handles its touch. Delete repeats while held.
+/// One key: draws itself. Touches come through the board's touch layer ([TouchSurface]); VoiceOver uses the action.
 struct KeyCap: View {
     let key: Key
-    /// Where the key sits on the board, to turn a touch into a board point for the typo model.
-    let rect: KeyRect
-    let boardWidth: Double
     let shift: Shift
-    @ObservedObject var model: KeyboardModel
-
-    @State private var pressed = false
-    @State private var repeatTimer: Timer?
+    let pressed: Bool
+    let model: KeyboardModel
 
     var body: some View {
         ZStack {
@@ -183,29 +248,11 @@ struct KeyCap: View {
                 .shadow(color: .black.opacity(0.35), radius: 0.5, x: 0, y: 1)
             content
         }
-        .contentShape(Rectangle())
-        .gesture(
-            DragGesture(minimumDistance: 0)
-                .onChanged { _ in
-                    guard !pressed else { return }
-                    pressed = true
-                    if key.kind == .delete { startDeleting() }
-                }
-                .onEnded { value in
-                    pressed = false
-                    stopDeleting()
-                    if key.kind != .delete {
-                        let point = KeyPoint(x: rect.x + Double(value.location.x), y: rect.y + Double(value.location.y))
-                        model.tap(key, at: point, width: boardWidth)
-                    }
-                }
-        )
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(key.spokenName)
         .accessibilityIdentifier(key.id)
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { model.tap(key) }
-        .onDisappear { stopDeleting() }
     }
 
     private var isEnter: Bool { key.kind == .enter }
@@ -255,21 +302,6 @@ struct KeyCap: View {
                 .font(.system(size: 16, weight: .medium))
                 .foregroundColor(.white.opacity(0.9))
         }
-    }
-
-    private func startDeleting() {
-        model.tap(key)
-        stopDeleting()
-        repeatTimer = Timer.scheduledTimer(withTimeInterval: 0.45, repeats: false) { _ in
-            self.repeatTimer = Timer.scheduledTimer(withTimeInterval: 0.08, repeats: true) { _ in
-                self.model.tap(self.key)
-            }
-        }
-    }
-
-    private func stopDeleting() {
-        repeatTimer?.invalidate()
-        repeatTimer = nil
     }
 }
 #endif

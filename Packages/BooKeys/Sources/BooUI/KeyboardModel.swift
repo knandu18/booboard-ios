@@ -16,6 +16,12 @@ public final class KeyboardModel: ObservableObject {
     /// "Forget all" was tapped once and waits for a second tap.
     @Published public private(set) var confirmingForgetAll = false
 
+    /// Keys under a finger right now (drawn lighter).
+    @Published public private(set) var pressed: Set<String> = []
+    /// Swipe typing is ready (its word paths are built once, in the background).
+    @Published public private(set) var swipeReady = false
+    public let trail = SwipeTrail()
+
     public let engine: TypingEngine
     public var contextBefore: () -> String? = { nil }
     public var perform: ([TextEdit]) -> Void = { _ in }
@@ -90,6 +96,130 @@ public final class KeyboardModel: ObservableObject {
         engine.suggestionsEnabled = suggestions
         engine.autocorrectEnabled = autocorrect
         engine.learningEnabled = learning
+    }
+
+    // MARK: - Swipe
+
+    public func setSwipeDecoder(_ decoder: SwipeDecoder?) {
+        engine.swipeDecoder = decoder
+        swipeReady = decoder != nil
+        refreshSwipeWords()
+    }
+
+    /// The user's own words become swipeable too.
+    public func refreshSwipeWords() {
+        guard let predictor = engine.predictor, let decoder = engine.swipeDecoder else { return }
+        decoder.setLearnedWords(predictor.swipeLearnedWords())
+    }
+
+    // MARK: - Touches
+
+    private struct Touch {
+        let key: Key
+        var path: [KeyPoint]
+        var length: Double
+        var swiping = false
+        var done = false
+    }
+
+    private var touches: [ObjectIdentifier: Touch] = [:]
+    private var deleteTimer: Timer?
+
+    /// The key under [p]: the one it is on, or the nearest one within a few points (taps in the gaps count).
+    private func key(at p: CGPoint, in placed: [PlacedKey]) -> PlacedKey? {
+        var best: PlacedKey?
+        var bestD = 12.0
+        for item in placed {
+            let r = item.rect
+            let dx = max(r.x - Double(p.x), 0, Double(p.x) - r.maxX)
+            let dy = max(r.y - Double(p.y), 0, Double(p.y) - r.maxY)
+            let d = (dx * dx + dy * dy).squareRoot()
+            if d == 0 { return item }
+            if d < bestD { bestD = d; best = item }
+        }
+        return best
+    }
+
+    func touch(_ event: TouchEvent, placed: [PlacedKey], width: Double) {
+        let point = KeyPoint(x: Double(event.point.x), y: Double(event.point.y))
+        switch event.phase {
+        case .began:
+            // A second finger: the first one's tap goes in now, so fast typing keeps its order.
+            for (id, t) in touches where !t.swiping && !t.done && t.key.kind != .delete {
+                finishTap(t, at: t.path.last ?? point, placed: placed, width: width)
+                touches[id]?.done = true
+            }
+            guard let hit = key(at: event.point, in: placed) else { return }
+            touches[event.id] = Touch(key: hit.key, path: [point], length: 0)
+            pressed.insert(hit.key.id)
+            if hit.key.kind == .delete { startDeleting(hit.key) }
+
+        case .moved:
+            guard var t = touches[event.id] else { return }
+            if let last = t.path.last {
+                let dx = point.x - last.x, dy = point.y - last.y
+                t.length += (dx * dx + dy * dy).squareRoot()
+            }
+            t.path.append(point)
+            let keyWidth = SwipeKeys.unitWidth(width)
+            let othersSwiping = touches.contains { $0.key != event.id && $0.value.swiping }
+            if !t.swiping && !t.done && !othersSwiping && t.length > 0.6 * keyWidth && engine.canSwipe && isLetter(t.key) {
+                t.swiping = true
+                pressed.remove(t.key.id)
+                closeForgetStrip()
+            }
+            if t.swiping { trail.points = t.path.map { CGPoint(x: $0.x, y: $0.y) } }
+            touches[event.id] = t
+
+        case .ended:
+            guard let t = touches.removeValue(forKey: event.id) else { return }
+            pressed.remove(t.key.id)
+            if t.key.kind == .delete {
+                stopDeleting()
+            } else if t.swiping {
+                trail.points = []
+                closeForgetStrip()
+                let edits = engine.swipe(t.path, width: width, before: contextBefore())
+                if !edits.isEmpty { perform(edits) }
+                engine.textChanged(before: contextBefore())
+                sync()
+            } else if !t.done {
+                finishTap(t, at: point, placed: placed, width: width)
+            }
+
+        case .cancelled:
+            if let t = touches.removeValue(forKey: event.id) {
+                pressed.remove(t.key.id)
+                if t.key.kind == .delete { stopDeleting() }
+                if t.swiping { trail.points = [] }
+            }
+        }
+    }
+
+    /// A tap: the key under where the finger lifted (or where it landed, if it lifted off the keys).
+    private func finishTap(_ t: Touch, at point: KeyPoint, placed: [PlacedKey], width: Double) {
+        let lifted = key(at: CGPoint(x: point.x, y: point.y), in: placed)?.key ?? t.key
+        tap(lifted, at: point, width: width)
+    }
+
+    private func isLetter(_ key: Key) -> Bool {
+        if case .character(let c) = key.kind, let ch = c.first, ch.isLetter { return true }
+        return false
+    }
+
+    private func startDeleting(_ key: Key) {
+        tap(key)
+        stopDeleting()
+        deleteTimer = Timer.scheduledTimer(withTimeInterval: 0.45, repeats: false) { [weak self] _ in
+            self?.deleteTimer = Timer.scheduledTimer(withTimeInterval: 0.08, repeats: true) { [weak self] _ in
+                self?.tap(key)
+            }
+        }
+    }
+
+    private func stopDeleting() {
+        deleteTimer?.invalidate()
+        deleteTimer = nil
     }
 
     /// For the app's preview: fixed words in the bar.

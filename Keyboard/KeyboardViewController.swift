@@ -42,12 +42,28 @@ final class KeyboardViewController: UIInputViewController {
         height.isActive = true
         host.didMove(toParent: self)
         self.host = host
+        prepareSwipe()
     }
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         readField()
         model.textChanged()
+        model.refreshSwipeWords()
+    }
+
+    /// Opens the swipe word paths, building them the first time (a few seconds, in the background; typing works
+    /// meanwhile). They are kept in the keyboard's own storage and read from the file.
+    private func prepareSwipe() {
+        guard let dict = model.engine.predictor?.dict,
+              let dictPath = Bundle.main.path(forResource: "en", ofType: "mdict"),
+              let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return }
+        let dictBytes = (try? FileManager.default.attributesOfItem(atPath: dictPath)[.size] as? Int) ?? 0
+        let cache = dir.appendingPathComponent("swipe_en.bin")
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let decoder = SwipeDecoder.open(dict: dict, dictBytes: dictBytes, cacheURL: cache)
+            DispatchQueue.main.async { self?.model.setSwipeDecoder(decoder) }
+        }
     }
 
     override func viewWillDisappear(_ animated: Bool) {
