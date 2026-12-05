@@ -1,0 +1,10 @@
+# Generated
+BooBoard.xcodeproj/
+App/Info.plist
+Keyboard/Info.plist
+build/
+.build/
+.swiftpm/
+DerivedData/
+*.xcresult
+.DS_Store

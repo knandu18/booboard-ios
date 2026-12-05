@@ -1,0 +1,95 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Builds BooBoard for the iPhone simulator on a GitHub Mac, turns the keyboard on, types with it in a UI test and
+# uploads the screenshots (artifact "screenshots").
+name: Simulator
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  simulator:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tools
+        run: |
+          xcodebuild -version
+          swift --version
+          brew install xcodegen
+
+      - name: Logic tests
+        working-directory: Packages/BooKeys
+        run: swift test
+
+      - name: Generate the Xcode project
+        run: xcodegen generate
+
+      - name: Pick a simulator
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -c '
+          import json, re, sys
+          data = json.load(sys.stdin)["devices"]
+          def version(runtime):
+              m = re.search(r"iOS-(\d+)-(\d+)", runtime)
+              return (int(m.group(1)), int(m.group(2))) if m else (0, 0)
+          best = None
+          for runtime, devices in data.items():
+              if "iOS" not in runtime:
+                  continue
+              for d in devices:
+                  if not d["name"].startswith("iPhone"):
+                      continue
+                  score = (version(runtime), d["name"].startswith("iPhone 16") and "Pro" not in d["name"])
+                  if best is None or score > best[0]:
+                      best = (score, d["udid"], d["name"], runtime)
+          print(best[1])
+          print(best[2], best[3], file=sys.stderr)
+          ')
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+
+      - name: Build
+        run: |
+          set -o pipefail
+          xcodebuild build-for-testing -project BooBoard.xcodeproj -scheme BooBoard \
+            -destination "id=$UDID" -derivedDataPath build | tail -n 60
+
+      - name: Turn the BooBoard keyboard on in the simulator
+        run: |
+          defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          APP=$(find build/Build/Products -path '*iphonesimulator*' -name BooBoard.app -maxdepth 3 | head -n 1)
+          xcrun simctl install "$UDID" "$APP"
+          xcrun simctl spawn "$UDID" defaults write .GlobalPreferences AppleKeyboards -array \
+            "io.github.knandu18.booboard.keyboard" "en_US@sw=QWERTY;hw=Automatic" "emoji@sw=Emoji"
+          xcrun simctl spawn "$UDID" defaults write .GlobalPreferences AppleKeyboardsExpanded -int 1
+          xcrun simctl spawn "$UDID" defaults write com.apple.Preferences KeyboardsCurrentAndNext -array \
+            "io.github.knandu18.booboard.keyboard" "en_US@sw=QWERTY;hw=Automatic"
+          xcrun simctl shutdown "$UDID"
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          mkdir -p "$HOME/booboard-shots"
+
+      - name: Type with BooBoard and take screenshots
+        run: |
+          set -o pipefail
+          xcodebuild test-without-building -project BooBoard.xcodeproj -scheme BooBoard \
+            -destination "id=$UDID" -derivedDataPath build -resultBundlePath build/ui.xcresult \
+            | grep -E "BOOBOARD:|Test Case|error|failed|passed" | tail -n 80
+
+      - name: Last screen
+        if: always()
+        run: xcrun simctl io "$UDID" screenshot "$HOME/booboard-shots/99-last-screen.png" || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: ~/booboard-shots
+          if-no-files-found: warn

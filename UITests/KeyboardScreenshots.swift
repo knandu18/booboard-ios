@@ -1,0 +1,175 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import BooKeys
+import UIKit
+import XCTest
+
+/// Runs on the simulator in CI: opens the app, brings up BooBoard's keyboard, types with it and saves screenshots
+/// to ~/booboard-shots on the Mac running the simulator (the workflow uploads that folder).
+final class KeyboardScreenshots: XCTestCase {
+    private let app = XCUIApplication()
+
+    override func setUp() {
+        continueAfterFailure = true
+    }
+
+    func testTypeWithBooBoard() throws {
+        app.launch()
+        shot("01-app")
+
+        let field = app.textFields["tryField"]
+        XCTAssertTrue(field.waitForExistence(timeout: 20), "the app's text field did not show")
+        field.tap()
+        sleep(3)
+        shot("02-keyboard-first")
+
+        var board = findBooBoard()
+        var switches = 0
+        while board == nil && switches < 4 {
+            let next = app.buttons["Next keyboard"]
+            guard next.exists else { break }
+            next.tap()
+            switches += 1
+            sleep(2)
+            board = findBooBoard()
+        }
+        note("keyboard switches: \(switches), BooBoard found: \(board.map { $0.how } ?? "no")")
+        shot("03-booboard")
+        guard let board else {
+            XCTFail("BooBoard's keyboard did not show")
+            return
+        }
+
+        for c in "hello booboard" {
+            board.tap(c == " " ? "key-space" : Layouts.id(for: String(c)))
+        }
+        sleep(1)
+        shot("04-typed")
+        let typed = field.value as? String ?? ""
+        note("text field: \(typed)")
+        XCTAssertEqual(typed, "Hello booboard")
+
+        board.tap("key-123")
+        sleep(1)
+        shot("05-numbers")
+        board.tap("key-abc", layer: .numbers)
+        board.tap("key-shift")
+        sleep(1)
+        shot("06-shift")
+    }
+
+    // MARK: - Finding the keyboard
+
+    /// Where BooBoard's keys are on screen.
+    struct Board {
+        let app: XCUIApplication
+        /// Top-left of the keyboard view, in points.
+        let origin: CGPoint
+        let width: Double
+        let how: String
+
+        func tap(_ id: String, layer: Layer = .letters) {
+            let element = app.descendants(matching: .any)[id]
+            if element.exists && element.isHittable {
+                element.tap()
+                return
+            }
+            let rows = Layouts.rows(layer: layer, shift: .off, showsGlobe: false)
+            guard let rect = Metrics.frames(rows: rows, width: width).first(where: { $0.key.id == id })?.rect else {
+                XCTFail("no key \(id)")
+                return
+            }
+            let point = CGVector(dx: origin.x + rect.midX, dy: origin.y + rect.midY)
+            app.coordinate(withNormalizedOffset: .zero).withOffset(point).tap()
+            usleep(250_000)
+        }
+    }
+
+    /// BooBoard's keyboard if it is showing: by its keys' accessibility names, or else by its lime return key.
+    private func findBooBoard() -> Board? {
+        let screenWidth = Double(app.frame.width)
+        let h = app.descendants(matching: .any)["key-h"]
+        if h.exists {
+            // Keys are reachable by name; work out the board's origin from the h key for the coordinate fallback.
+            let frames = Metrics.frames(rows: Layouts.rows(layer: .letters, shift: .off, showsGlobe: false), width: screenWidth)
+            if let rect = frames.first(where: { $0.key.id == "key-h" })?.rect {
+                let origin = CGPoint(x: Double(h.frame.minX) - rect.x, y: Double(h.frame.minY) - rect.y)
+                return Board(app: app, origin: origin, width: screenWidth, how: "by key names")
+            }
+        }
+        guard let enter = limeBox() else { return nil }
+        let frames = Metrics.frames(rows: Layouts.rows(layer: .letters, shift: .off, showsGlobe: false), width: screenWidth)
+        guard let rect = frames.first(where: { $0.key.id == "key-enter" })?.rect else { return nil }
+        let origin = CGPoint(x: Double(enter.maxX) - rect.maxX, y: Double(enter.minY) - rect.y)
+        note("lime return key at \(enter), board origin \(origin)")
+        return Board(app: app, origin: origin, width: screenWidth, how: "by the lime return key")
+    }
+
+    /// The box around lime pixels in the bottom of the screen (where only the keyboard is), in points.
+    private func limeBox() -> CGRect? {
+        let image = XCUIScreen.main.screenshot().image
+        guard let cg = image.cgImage else { return nil }
+        let w = cg.width, h = cg.height
+        var pixels = [UInt8](repeating: 0, count: w * h * 4)
+        let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
+            guard let ctx = CGContext(
+                data: buffer.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ) else { return false }
+            ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+            return true
+        }
+        guard drawn else { return nil }
+        let scale = Double(w) / Double(app.frame.width)
+        let startY = max(0, h - Int(280 * scale))
+        var minX = Int.max, minY = Int.max, maxX = -1, maxY = -1, count = 0
+        for y in stride(from: startY, to: h, by: 2) {
+            for x in stride(from: 0, to: w, by: 2) {
+                let i = (y * w + x) * 4
+                let r = Int(pixels[i]), g = Int(pixels[i + 1]), b = Int(pixels[i + 2])
+                if abs(r - 0xE3) < 16 && abs(g - 0xF7) < 16 && abs(b - 0x94) < 22 {
+                    count += 1
+                    minX = min(minX, x); maxX = max(maxX, x); minY = min(minY, y); maxY = max(maxY, y)
+                }
+            }
+        }
+        guard count > 150 else { return nil }
+        return CGRect(
+            x: Double(minX) / scale, y: Double(minY) / scale,
+            width: Double(maxX - minX) / scale, height: Double(maxY - minY) / scale
+        )
+    }
+
+    // MARK: - Output
+
+    private var outDir: URL? {
+        guard let home = ProcessInfo.processInfo.environment["SIMULATOR_HOST_HOME"] else { return nil }
+        let dir = URL(fileURLWithPath: home).appendingPathComponent("booboard-shots")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    private func shot(_ name: String) {
+        let screenshot = XCUIScreen.main.screenshot()
+        let attachment = XCTAttachment(screenshot: screenshot)
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        if let dir = outDir {
+            try? screenshot.pngRepresentation.write(to: dir.appendingPathComponent(name + ".png"))
+        }
+    }
+
+    private func note(_ line: String) {
+        print("BOOBOARD: " + line)
+        guard let dir = outDir else { return }
+        let url = dir.appendingPathComponent("notes.txt")
+        let data = Data((line + "\n").utf8)
+        if let handle = try? FileHandle(forWritingTo: url) {
+            handle.seekToEndOfFile()
+            handle.write(data)
+            try? handle.close()
+        } else {
+            try? data.write(to: url)
+        }
+    }
+}

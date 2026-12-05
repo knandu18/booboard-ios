@@ -1,0 +1,97 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# XcodeGen spec: `xcodegen generate` writes BooBoard.xcodeproj (not committed).
+name: BooBoard
+options:
+  bundleIdPrefix: io.github.knandu18
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+
+packages:
+  BooKeys:
+    path: Packages/BooKeys
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    TARGETED_DEVICE_FAMILY: "1"
+    # Simulator builds are signed to run locally; device signing comes later (xtool or a developer account).
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGN_IDENTITY: "-"
+    DEVELOPMENT_TEAM: ""
+
+targets:
+  BooBoard:
+    type: application
+    platform: iOS
+    sources: [App]
+    dependencies:
+      - package: BooKeys
+        product: BooUI
+      - target: BooBoardKeyboard
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: BooBoard
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.knandu18.booboard
+
+  BooBoardKeyboard:
+    type: app-extension
+    platform: iOS
+    sources: [Keyboard]
+    dependencies:
+      - package: BooKeys
+        product: BooKeys
+      - package: BooKeys
+        product: BooUI
+    info:
+      path: Keyboard/Info.plist
+      properties:
+        CFBundleDisplayName: BooBoard
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.keyboard-service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).KeyboardViewController
+          NSExtensionAttributes:
+            IsASCIICapable: false
+            PrefersRightToLeft: false
+            PrimaryLanguage: en-US
+            # Never ask for Full Access: iOS then gives the keyboard no network at all.
+            RequestsOpenAccess: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.knandu18.booboard.keyboard
+        APPLICATION_EXTENSION_API_ONLY: YES
+
+  BooBoardUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies:
+      - target: BooBoard
+      - package: BooKeys
+        product: BooKeys
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.knandu18.booboard.uitests
+        TEST_TARGET_NAME: BooBoard
+        GENERATE_INFOPLIST_FILE: YES
+
+schemes:
+  BooBoard:
+    build:
+      targets:
+        BooBoard: all
+        BooBoardUITests: [test]
+    test:
+      targets:
+        - BooBoardUITests
