@@ -130,12 +130,16 @@ final class KeyboardScreenshots: XCTestCase {
 
         // A slow swipe that holds at the end, while the workflow takes screenshots from outside (a test cannot take
         // its own screenshot in the middle of a drag): they show the trail and the live preview.
+        note("before slow swipe: [\(field.value as? String ?? "")]")
         marker(".swipe-now")
+        sleep(3)   // the workflow starts a screen recording
         let k = app.descendants(matching: .any)["key-t"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         let o = app.descendants(matching: .any)["key-o"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        k.press(forDuration: 0.1, thenDragTo: o, withVelocity: XCUIGestureVelocity(60), thenHoldForDuration: 2.5)
-        sleep(1)
-        note("after slow swipe: \(field.value as? String ?? "")")
+        k.press(forDuration: 0.1, thenDragTo: o, withVelocity: XCUIGestureVelocity(60), thenHoldForDuration: 3)
+        sleep(2)
+        marker(".swipe-done")
+        note("after slow swipe: [\(field.value as? String ?? "")]")
+        sleep(3)   // let the recording finish
     }
 
     private func marker(_ name: String) {
