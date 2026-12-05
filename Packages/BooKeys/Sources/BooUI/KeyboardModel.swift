@@ -168,7 +168,10 @@ public final class KeyboardModel: ObservableObject {
                 pressed.remove(t.key.id)
                 closeForgetStrip()
             }
-            if t.swiping { trail.points = t.path.map { CGPoint(x: $0.x, y: $0.y) } }
+            if t.swiping {
+                trail.points = t.path.map { CGPoint(x: $0.x, y: $0.y) }
+                maybePreview(event.id, t.path, width: width)
+            }
             touches[event.id] = t
 
         case .ended:
@@ -178,6 +181,7 @@ public final class KeyboardModel: ObservableObject {
                 stopDeleting()
             } else if t.swiping {
                 trail.points = []
+                trail.preview = nil
                 closeForgetStrip()
                 let edits = engine.swipe(t.path, width: width, before: contextBefore())
                 if !edits.isEmpty { perform(edits) }
@@ -191,7 +195,41 @@ public final class KeyboardModel: ObservableObject {
             if let t = touches.removeValue(forKey: event.id) {
                 pressed.remove(t.key.id)
                 if t.key.kind == .delete { stopDeleting() }
-                if t.swiping { trail.points = [] }
+                if t.swiping {
+                    trail.points = []
+                    trail.preview = nil
+                }
+            }
+        }
+    }
+
+    // MARK: - Live preview
+
+    private static let previewQueue = DispatchQueue(label: "booboard.swipe.preview", qos: .userInteractive)
+    private var previewBusy = false
+    private var lastPreview = 0.0
+
+    /// The word the swipe is making so far, shown above the finger. At most every 50 ms and one at a time, off the
+    /// main thread; a result for a swipe that has ended is dropped.
+    private func maybePreview(_ id: ObjectIdentifier, _ path: [KeyPoint], width: Double) {
+        let now = CACurrentMediaTime()
+        guard !previewBusy, now - lastPreview >= 0.05, let decoder = engine.swipeDecoder else { return }
+        previewBusy = true
+        lastPreview = now
+        let shift = engine.state.shift
+        Self.previewQueue.async { [weak self] in
+            let word = decoder.decode(path, width: width, preview: true).first?.word
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.previewBusy = false
+                guard self.touches[id]?.swiping == true else { return }
+                self.trail.preview = word.map { w -> String in
+                    switch shift {
+                    case .on: return w.prefix(1).uppercased() + w.dropFirst()
+                    case .locked: return w.uppercased()
+                    case .off: return w
+                    }
+                }
             }
         }
     }

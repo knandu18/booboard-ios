@@ -53,23 +53,48 @@ public struct KeyboardView: View {
     }
 }
 
-/// The lime line a swipe leaves behind the finger.
+/// The lime line a swipe leaves behind the finger, and a pill above the fingertip with the word so far.
 struct TrailView: View {
     @ObservedObject var trail: SwipeTrail
 
     var body: some View {
-        Path { p in
-            guard let first = trail.points.first else { return }
-            p.move(to: first)
-            for q in trail.points.dropFirst() { p.addLine(to: q) }
+        GeometryReader { geo in
+            ZStack(alignment: .topLeading) {
+                Path { p in
+                    guard let first = trail.points.first else { return }
+                    p.move(to: first)
+                    for q in trail.points.dropFirst() { p.addLine(to: q) }
+                }
+                .stroke(BooColors.lime.opacity(0.85), style: StrokeStyle(lineWidth: 6, lineCap: .round, lineJoin: .round))
+
+                if let word = trail.preview, !word.isEmpty, let head = trail.points.last {
+                    let w = min(geo.size.width - 8, max(56, CGFloat(word.count) * 11 + 32))
+                    let h: CGFloat = 36
+                    Text(word)
+                        .font(.system(size: 19, weight: .semibold))
+                        .foregroundColor(BooColors.ink)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                        .frame(width: w, height: h)
+                        .background(Capsule().fill(BooColors.lime))
+                        .shadow(color: .black.opacity(0.3), radius: 3, x: 0, y: 2)
+                        // Above the fingertip, kept inside the keyboard.
+                        .position(
+                            x: min(max(head.x, w / 2 + 4), geo.size.width - w / 2 - 4),
+                            y: max(h / 2 + 2, head.y - 56 - h / 2)
+                        )
+                        .accessibilityIdentifier("swipe-preview")
+                }
+            }
         }
-        .stroke(BooColors.lime.opacity(0.85), style: StrokeStyle(lineWidth: 6, lineCap: .round, lineJoin: .round))
     }
 }
 
-/// The points of the swipe in progress (its own object, so the keys are not redrawn on every finger move).
+/// The swipe in progress: its points and the word it is making (its own object, so the keys are not redrawn on
+/// every finger move).
 public final class SwipeTrail: ObservableObject {
     @Published public var points: [CGPoint] = []
+    @Published public var preview: String?
 }
 
 /// A touch on the key area.

@@ -17,6 +17,9 @@ public final class SwipeDecoder {
         var maxMeanLocation = 1.8
         var endWeight = 6.0
         var sigmaEnd = 0.6
+        /// Preview scans only this many of the most frequent words per (first key, last key).
+        var previewBucketCap = 90
+        var previewEndpointRadius = 1.0
     }
 
     public struct Candidate: Equatable {
@@ -110,8 +113,9 @@ public final class SwipeDecoder {
     // MARK: - Decoding
 
     /// Best candidates for a swipe given in key-area points on a board [width] points wide. Empty for taps and
-    /// tiny wobbles.
-    public func decode(_ path: [KeyPoint], width: Double, maxResults: Int = 16) -> [Candidate] {
+    /// tiny wobbles. With [preview] (while the finger is still moving) it only looks at the most frequent words
+    /// for the start and end keys and returns the best one, for speed.
+    public func decode(_ path: [KeyPoint], width: Double, maxResults: Int = 16, preview: Bool = false) -> [Candidate] {
         let kw = keys.keyWidth
         // Onto the reference board; drop points closer than half a point to the previous one.
         var xs: [Double] = [], ys: [Double] = []
@@ -138,17 +142,18 @@ public final class SwipeDecoder {
         let gd = max(1.0, bboxDiag)
         let gnx = rx.map { ($0 - cx) / gd }, gny = ry.map { ($0 - cy) / gd }
 
-        let radius = tuning.endpointRadius * kw
+        let radius = (preview ? tuning.previewEndpointRadius : tuning.endpointRadius) * kw
         let startKeys = keys.neighbours(rx[0], ry[0], radius)
         let endKeys = keys.neighbours(rx[n - 1], ry[n - 1], radius)
 
-        var top = TopK(maxResults)
+        var top = TopK(preview ? 1 : maxResults)
+        let cap = preview ? tuning.previewBucketCap : Int.max
         let g = Gesture(rx: rx, ry: ry, gnx: gnx, gny: gny, length: gLen, minX: minX, minY: minY, maxX: maxX, maxY: maxY)
         for (set, learned) in [(extras, true), (base, false)] {
             guard let set else { continue }
             for a in startKeys {
                 for b in endKeys {
-                    scan(set, learned: learned, bucket: a * keys.count + b, g, kw, &top)
+                    scan(set, learned: learned, bucket: a * keys.count + b, cap: cap, g, kw, &top)
                 }
             }
         }
@@ -160,9 +165,10 @@ public final class SwipeDecoder {
         let length: Double, minX: Double, minY: Double, maxX: Double, maxY: Double
     }
 
-    private func scan(_ set: SwipeTemplates, learned: Bool, bucket: Int, _ g: Gesture, _ kw: Double, _ top: inout TopK) {
+    private func scan(_ set: SwipeTemplates, learned: Bool, bucket: Int, cap: Int, _ g: Gesture, _ kw: Double, _ top: inout TopK) {
         let n = SwipeKeys.pointCount
-        let from = set.bucketStart(bucket), to = set.bucketStart(bucket + 1)
+        let from = set.bucketStart(bucket)
+        let to = min(set.bucketStart(bucket + 1), from + min(cap, Int.max - from))
         let tol = tuning.boundsTolerance * kw
         let invSigL2 = 1 / (2 * tuning.sigmaLocation * tuning.sigmaLocation)
         let invSigS2 = 1 / (2 * tuning.sigmaShape * tuning.sigmaShape)

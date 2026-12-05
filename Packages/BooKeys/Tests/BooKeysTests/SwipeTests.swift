@@ -45,6 +45,12 @@ final class SwipeTests: XCTestCase {
         }
     }
 
+    func testPreviewFindsTheWordSoFar() {
+        // The quick preview finds the word too, and returns just one.
+        XCTAssertEqual(Self.decoder.decode(Self.path("keyboard"), width: 390, preview: true).first?.word, "keyboard")
+        XCTAssertEqual(Self.decoder.decode(Self.path("hello"), width: 390, preview: true).count, 1)
+    }
+
     func testOtherPhoneWidths() {
         XCTAssertEqual(best("hello", width: 375), "hello")
         XCTAssertEqual(best("keyboard", width: 440), "keyboard")

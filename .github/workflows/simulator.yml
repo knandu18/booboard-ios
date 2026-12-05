@@ -79,6 +79,12 @@ jobs:
       - name: Type with BooBoard and take screenshots
         run: |
           set -o pipefail
+          # During the slow swipe at the end (the test drops a marker file), take screenshots from outside.
+          ( while [ ! -f "$HOME/booboard-shots/.swipe-now" ]; do sleep 0.2; done
+            for i in 1 2 3 4 5 6 7 8 9 10; do
+              xcrun simctl io "$UDID" screenshot "$HOME/booboard-shots/14-live-$i.png" > /dev/null 2>&1
+              sleep 0.25
+            done ) &
           xcodebuild test-without-building -project BooBoard.xcodeproj -scheme BooBoard \
             -destination "id=$UDID" -derivedDataPath build -resultBundlePath build/ui.xcresult \
             | grep -E "BOOBOARD:|Test Case|error|failed|passed" | tail -n 80

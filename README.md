@@ -9,7 +9,7 @@ as you type, fixes typos when you press space (delete right after undoes the fix
 using the same English dictionary and rules as the Android app. It learns the words you use (a new word after
 two uses), never words that look like secrets, and nothing in email, web-address and number fields. Hold a
 suggestion to never see it again or to forget everything learned. Swipe typing knows the 60,000 most common
-words plus your own (the same matching as Android; the word paths are made once, in the background, and kept in
+words plus your own (the same matching as Android, with the word so far shown above your finger; the word paths are made once, in the background, and kept in
 the keyboard's own storage). Other languages come later. It is built and tried on GitHub's Macs with the iPhone simulator; it has not been on a real iPhone yet.
 
 **Privacy:** the keyboard never asks for Full Access, so iOS gives it no network and no shared storage. It only

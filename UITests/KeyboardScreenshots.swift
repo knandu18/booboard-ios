@@ -127,6 +127,20 @@ final class KeyboardScreenshots: XCTestCase {
         note("after swipes: \(swiped)")
         note("bar after swipes: " + barLabels().joined(separator: " | "))
         XCTAssertTrue(swiped.hasSuffix("to it go "), "swiped words")
+
+        // A slow swipe that holds at the end, while the workflow takes screenshots from outside (a test cannot take
+        // its own screenshot in the middle of a drag): they show the trail and the live preview.
+        marker(".swipe-now")
+        let k = app.descendants(matching: .any)["key-t"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let o = app.descendants(matching: .any)["key-o"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        k.press(forDuration: 0.1, thenDragTo: o, withVelocity: XCUIGestureVelocity(60), thenHoldForDuration: 2.5)
+        sleep(1)
+        note("after slow swipe: \(field.value as? String ?? "")")
+    }
+
+    private func marker(_ name: String) {
+        guard let dir = outDir else { return }
+        try? Data().write(to: dir.appendingPathComponent(name))
     }
 
     private func barLabels() -> [String] {
