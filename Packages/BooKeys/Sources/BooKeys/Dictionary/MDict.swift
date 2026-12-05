@@ -227,6 +227,17 @@ public final class MDict {
     }
 
     func qOfId(_ id: Int) -> Int { store.u8(recordOffset(id) + 1) }
+
+    /// Ids of the [n] most frequent words, most frequent first.
+    func mostFrequent(_ n: Int) -> [Int] {
+        var byQ = [[Int]](repeating: [], count: 256)
+        var o = words
+        for id in 0..<size {
+            byQ[store.u8(o + 1)].append(id)
+            o += 3 + store.u8(o)
+        }
+        return Array(byQ.joined().prefix(n))
+    }
     func isOffensiveId(_ id: Int) -> Bool { store.u8(recordOffset(id) + 2) & 1 != 0 }
 
     /// Log probability of [word] on its own, or nil when unknown.

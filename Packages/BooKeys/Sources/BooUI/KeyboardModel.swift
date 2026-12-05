@@ -22,14 +22,49 @@ public final class KeyboardModel: ObservableObject {
     @Published public private(set) var swipeReady = false
     public let trail = SwipeTrail()
 
+    /// The language being typed: its layout, space-bar name, dictionary and swipe paths.
+    @Published public private(set) var language: Language = .english
+    /// The language list is open (holding the space bar opens it).
+    @Published public private(set) var showingLanguages = false
+    /// Accents offered by a held letter key.
+    @Published public private(set) var accents: AccentPopup?
+
     public let engine: TypingEngine
     public var contextBefore: () -> String? = { nil }
     public var perform: ([TextEdit]) -> Void = { _ in }
     /// Called when learned words changed (the owner saves them a little later).
     public var learnedChanged: () -> Void = {}
+    /// Called when the user picks another language (the owner loads its dictionary and calls [setPredictor]).
+    public var languageChosen: (Language) -> Void = { _ in }
 
-    public init(predictor: Predictor? = nil) {
+    public init(predictor: Predictor? = nil, language: Language = .english) {
         engine = TypingEngine(predictor: predictor)
+        self.language = language
+    }
+
+    /// The owner loaded [language]: its predictor replaces the old one; swipe waits for its own paths.
+    public func setPredictor(_ predictor: Predictor?, language: Language) {
+        self.language = language
+        engine.predictor = predictor
+        setSwipeDecoder(nil)
+        textChanged()
+    }
+
+    // MARK: - Languages
+
+    public func openLanguages() {
+        closeForgetStrip()
+        showingLanguages = true
+    }
+
+    public func closeLanguages() {
+        showingLanguages = false
+    }
+
+    public func chooseLanguage(_ language: Language) {
+        showingLanguages = false
+        guard language != self.language else { return }
+        languageChosen(language)
     }
 
     /// A key was tapped at [point] (key-area points) on a board [width] points wide.
@@ -124,6 +159,12 @@ public final class KeyboardModel: ObservableObject {
 
     private var touches: [ObjectIdentifier: Touch] = [:]
     private var deleteTimer: Timer?
+    /// Holding space opens the language list; holding a letter with accents opens its popup.
+    private var holdTimers: [ObjectIdentifier: Timer] = [:]
+
+    private func cancelHold(_ id: ObjectIdentifier) {
+        holdTimers.removeValue(forKey: id)?.invalidate()
+    }
 
     /// The key under [p]: the one it is on, or the nearest one within a few points (taps in the gaps count).
     private func key(at p: CGPoint, in placed: [PlacedKey]) -> PlacedKey? {
@@ -153,6 +194,7 @@ public final class KeyboardModel: ObservableObject {
             touches[event.id] = Touch(key: hit.key, path: [point], length: 0)
             pressed.insert(hit.key.id)
             if hit.key.kind == .delete { startDeleting(hit.key) }
+            startHold(event.id, hit, width: width)
 
         case .moved:
             guard var t = touches[event.id] else { return }
@@ -161,8 +203,15 @@ public final class KeyboardModel: ObservableObject {
                 t.length += (dx * dx + dy * dy).squareRoot()
             }
             t.path.append(point)
+            if var popup = accents, popup.touch == event.id {
+                popup.select(x: point.x)
+                accents = popup
+                touches[event.id] = t
+                return
+            }
             let keyWidth = SwipeKeys.unitWidth(width)
             let othersSwiping = touches.contains { $0.key != event.id && $0.value.swiping }
+            if t.length > 0.4 * keyWidth { cancelHold(event.id) }
             if !t.swiping && !t.done && !othersSwiping && t.length > 0.6 * keyWidth && engine.canSwipe && isLetter(t.key) {
                 t.swiping = true
                 pressed.remove(t.key.id)
@@ -175,9 +224,14 @@ public final class KeyboardModel: ObservableObject {
             touches[event.id] = t
 
         case .ended:
+            cancelHold(event.id)
             guard let t = touches.removeValue(forKey: event.id) else { return }
             pressed.remove(t.key.id)
-            if t.key.kind == .delete {
+            if let popup = accents, popup.touch == event.id {
+                accents = nil
+                let choice = popup.options[popup.selected]
+                tap(Key(id: Layouts.id(for: choice), kind: .character(choice), label: choice, width: 1))
+            } else if t.key.kind == .delete {
                 stopDeleting()
             } else if t.swiping {
                 trail.points = []
@@ -192,6 +246,8 @@ public final class KeyboardModel: ObservableObject {
             }
 
         case .cancelled:
+            cancelHold(event.id)
+            if accents?.touch == event.id { accents = nil }
             if let t = touches.removeValue(forKey: event.id) {
                 pressed.remove(t.key.id)
                 if t.key.kind == .delete { stopDeleting() }
@@ -230,6 +286,35 @@ public final class KeyboardModel: ObservableObject {
                     case .off: return w
                     }
                 }
+            }
+        }
+    }
+
+    /// Space held: the language list. A letter with accents held: its popup, the finger then slides to pick.
+    private func startHold(_ id: ObjectIdentifier, _ hit: PlacedKey, width: Double) {
+        cancelHold(id)
+        let options: [String]
+        switch hit.key.kind {
+        case .space:
+            options = []
+        case .character(let c) where state.layer == .letters:
+            guard let extra = language.layout.accents[c], !extra.isEmpty else { return }
+            options = [c] + extra
+        default:
+            return
+        }
+        let delay = hit.key.kind == .space ? 0.5 : 0.4
+        holdTimers[id] = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in
+            guard let self, var t = self.touches[id], !t.swiping, !t.done else { return }
+            self.holdTimers[id] = nil
+            t.done = true   // the lift no longer types the key
+            self.touches[id] = t
+            self.pressed.remove(hit.key.id)
+            if options.isEmpty {
+                self.openLanguages()
+            } else {
+                let shown = self.state.shift == .off ? options : options.map { $0.uppercased() }
+                self.accents = AccentPopup(touch: id, options: options, labels: shown, key: hit.rect, boardWidth: width)
             }
         }
     }

@@ -140,6 +140,51 @@ final class KeyboardScreenshots: XCTestCase {
         marker(".swipe-done")
         note("after slow swipe: [\(field.value as? String ?? "")]")
         sleep(3)   // let the recording finish
+
+        // Languages: hold the space bar, pick Spanish.
+        let any = app.descendants(matching: .any)
+        any["key-space"].press(forDuration: 1.0)
+        let spanish = any["lang-es"]
+        XCTAssertTrue(spanish.waitForExistence(timeout: 5), "language list did not open")
+        shot("15-languages")
+        spanish.tap()
+        sleep(2)
+        shot("16-spanish")
+        note("space bar in Spanish: \(any["key-space"].label)")
+        XCTAssertTrue(any[Layouts.id(for: "ñ")].exists, "Spanish layout has an ñ key")
+
+        // Spanish suggestions: "manana" offers "mañana".
+        type("manana", on: board)
+        sleep(1)
+        let spanishBar = barLabels()
+        note("bar after manana: " + spanishBar.joined(separator: " | "))
+        if let i = spanishBar.firstIndex(of: "mañana") { any["bar-\(i)"].tap() }
+        sleep(1)
+
+        // Hold e, slide to the second accent cell (é), lift.
+        let e = any["key-e"]
+        let start = e.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let accent = start.withOffset(CGVector(dx: e.frame.width, dy: -(e.frame.height + 6)))
+        start.press(forDuration: 0.8, thenDragTo: accent)
+        sleep(1)
+        let spanishText = field.value as? String ?? ""
+        note("after Spanish: [\(spanishText)]")
+        XCTAssertTrue(spanishText.contains("mañana"), "mañana from the bar")
+        XCTAssertTrue(spanishText.hasSuffix("é"), "é from the accent popup")
+        shot("17-spanish-typed")
+
+        // French: AZERTY.
+        any["key-space"].press(forDuration: 1.0)
+        if any["lang-fr"].waitForExistence(timeout: 5) { any["lang-fr"].tap() }
+        sleep(2)
+        shot("18-french")
+        note("first French keys: " + ["key-a", "key-z", "key-e"].map { any[$0].frame.minX.description }.joined(separator: ", "))
+        XCTAssertLessThan(any["key-a"].frame.minX, any["key-z"].frame.minX, "AZERTY starts with a z")
+        XCTAssertLessThan(any["key-z"].frame.minX, any["key-e"].frame.minX)
+
+        // Back to English for the next run.
+        any["key-space"].press(forDuration: 1.0)
+        if any["lang-en"].waitForExistence(timeout: 5) { any["lang-en"].tap() }
     }
 
     private func marker(_ name: String) {

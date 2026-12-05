@@ -22,8 +22,11 @@ public final class SwipeKeys {
     var count: Int { letters.count }
     private let indexOf: [Character: Int]
 
-    public init() {
-        let rows = Layouts.rows(layer: .letters, shift: .off, showsGlobe: false)
+    public let layout: LetterLayout
+
+    public init(layout: LetterLayout = .qwerty) {
+        self.layout = layout
+        let rows = Layouts.rows(layer: .letters, shift: .off, showsGlobe: false, layout: layout)
         var letters: [Character] = [], xs: [Double] = [], ys: [Double] = []
         for placed in Metrics.frames(rows: rows, width: Self.referenceWidth) {
             guard case .character(let c) = placed.key.kind, let ch = c.first, ch.isLetter else { continue }
@@ -80,14 +83,23 @@ public final class SwipeKeys {
 
     private static let ignorable: Set<Character> = ["'", "’", "‘", "ʼ", "`", "-", "‐", "‑", "."]
 
-    /// The keys a swipe for [word] passes over: lower case, accents folded, apostrophes and hyphens skipped,
-    /// repeated keys collapsed ("hello" -> h e l o). Nil when a letter has no key.
+    /// The keys a swipe for [word] passes over: lower case, accents folded unless the letter has its own key,
+    /// apostrophes and hyphens skipped, repeated keys collapsed ("hello" -> h e l o). Nil when a letter has no key.
     func path(for word: String) -> [Int]? {
         var out: [Int] = []
-        for ch in TextFold.key(word) {
+        func add(_ i: Int) { if out.last != i { out.append(i) } }
+        for ch in word.precomposedStringWithCanonicalMapping.lowercased() {
             if Self.ignorable.contains(ch) { continue }
-            guard let i = indexOf[ch] else { return nil }
-            if out.last != i { out.append(i) }
+            // A letter with its own key (ñ on the Spanish layout) uses it; others fold to their base (é -> e).
+            if let i = indexOf[ch] {
+                add(i)
+                continue
+            }
+            for base in TextFold.key(String(ch)) {
+                if Self.ignorable.contains(base) { continue }
+                guard let i = indexOf[base] else { return nil }
+                add(i)
+            }
         }
         return out
     }

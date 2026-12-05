@@ -25,6 +25,8 @@ public struct SwipeIdentity: Equatable {
     public var dictBytes: UInt32
     public var wordLimit: UInt32
     public var referenceWidthMilli = UInt32(SwipeKeys.referenceWidth * 1000)
+    /// [LetterLayout.code] of the layout the paths were made on.
+    public var layoutCode: UInt32 = 0
 
     public init(dictWords: Int, dictBytes: Int, wordLimit: Int) {
         self.dictWords = UInt32(truncatingIfNeeded: dictWords)
@@ -59,6 +61,7 @@ final class SwipeTemplates {
         guard store.u32(t + 8) == 1, k > 0, k <= 64, Self.expectedSize(count: m, keys: k) == store.count else { return nil }
         var id = SwipeIdentity(dictWords: store.u32(t + 20), dictBytes: store.u32(t + 24), wordLimit: store.u32(t + 28))
         id.referenceWidthMilli = UInt32(store.u32(t + 32))
+        id.layoutCode = UInt32(truncatingIfNeeded: store.u32(t + 36))
         self.store = store
         count = m
         keyCount = k
@@ -154,8 +157,9 @@ final class SwipeTemplates {
         put(length); put(cx); put(cy); put(diag); put(bounds); put(logProb); put(refs); put(bucketStart); put(items)
 
         var trailer = Data(magic)
-        // Offsets 8: version, 12: m, 16: k, 20: dictionary words, 24: dictionary bytes, 28: word limit, 32: width.
-        for v in [UInt32(1), UInt32(m), UInt32(k), identity.dictWords, identity.dictBytes, identity.wordLimit, identity.referenceWidthMilli] {
+        // Offsets 8: version, 12: m, 16: k, 20: dictionary words, 24: dictionary bytes, 28: word limit, 32: width,
+        // 36: layout.
+        for v in [UInt32(1), UInt32(m), UInt32(k), identity.dictWords, identity.dictBytes, identity.wordLimit, identity.referenceWidthMilli, identity.layoutCode] {
             var x = v.littleEndian
             withUnsafeBytes(of: &x) { trailer.append(contentsOf: $0) }
         }

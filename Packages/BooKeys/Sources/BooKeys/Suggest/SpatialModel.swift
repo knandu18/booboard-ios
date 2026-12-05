@@ -40,11 +40,13 @@ final class SpatialModel {
 
     private var keys: [Int: KeyShape] = [:]
     let width: Double
+    let layout: LetterLayout
 
-    /// The letter keys of BooBoard's own layout at [width] points.
-    init(width: Double) {
+    /// The letter keys of [layout] on a board [width] points wide.
+    init(width: Double, layout: LetterLayout = .qwerty) {
         self.width = width
-        let rows = Layouts.rows(layer: .letters, shift: .off, showsGlobe: false)
+        self.layout = layout
+        let rows = Layouts.rows(layer: .letters, shift: .off, showsGlobe: false, layout: layout)
         for placed in Metrics.frames(rows: rows, width: width) {
             guard case .character(let c) = placed.key.kind, let unit = c.utf16.first, c.utf16.count == 1 else { continue }
             let r = placed.rect

@@ -80,9 +80,10 @@ public final class SwipeDecoder {
 
     /// Opens the cached paths at [cacheURL], building the file first when it is missing or was made from another
     /// dictionary. Slow the first time (seconds): call it off the main thread.
-    public static func open(dict: MDict, dictBytes: Int, cacheURL: URL) -> SwipeDecoder? {
-        let keys = SwipeKeys()
-        let identity = SwipeIdentity(dictWords: dict.size, dictBytes: dictBytes, wordLimit: wordLimit)
+    public static func open(dict: MDict, dictBytes: Int, cacheURL: URL, layout: LetterLayout = .qwerty) -> SwipeDecoder? {
+        let keys = SwipeKeys(layout: layout)
+        var identity = SwipeIdentity(dictWords: dict.size, dictBytes: dictBytes, wordLimit: wordLimit)
+        identity.layoutCode = layout.code
         if let store = try? ByteStore(mapping: cacheURL.path), let t = SwipeTemplates(store: store), t.identity == identity, t.count > 0 {
             return SwipeDecoder(dict: dict, keys: keys, base: t)
         }

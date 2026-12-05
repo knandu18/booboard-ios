@@ -10,7 +10,8 @@ using the same English dictionary and rules as the Android app. It learns the wo
 two uses), never words that look like secrets, and nothing in email, web-address and number fields. Hold a
 suggestion to never see it again or to forget everything learned. Swipe typing knows the 60,000 most common
 words plus your own (the same matching as Android, with the word so far shown above your finger; the word paths are made once, in the background, and kept in
-the keyboard's own storage). Other languages come later. It is built and tried on GitHub's Macs with the iPhone simulator; it has not been on a real iPhone yet.
+the keyboard's own storage). Languages: English, Spanish, French (AZERTY), German (QWERTZ), Portuguese
+(Brazil and Portugal), Indonesian and Filipino; hold the space bar to switch, hold a letter for its accents. It is built and tried on GitHub's Macs with the iPhone simulator; it has not been on a real iPhone yet.
 
 **Privacy:** the keyboard never asks for Full Access, so iOS gives it no network and no shared storage. It only
 reads the text around the cursor and types into the field. Learned words stay in one file in the keyboard's own

@@ -15,10 +15,10 @@ final class SwipeTests: XCTestCase {
 
     /// A finger path for [word] on a board [width] wide: through each key's centre, with points in between and a
     /// small wobble.
-    static func path(_ word: String, width: Double = 390, wobble: Double = 2) -> [KeyPoint] {
-        let frames = Metrics.frames(rows: Layouts.rows(layer: .letters, shift: .off, showsGlobe: false), width: width)
+    static func path(_ word: String, width: Double = 390, wobble: Double = 2, layout: LetterLayout = .qwerty) -> [KeyPoint] {
+        let frames = Metrics.frames(rows: Layouts.rows(layer: .letters, shift: .off, showsGlobe: false, layout: layout), width: width)
         let centres = word.map { ch -> KeyPoint in
-            let r = frames.first { $0.key.id == "key-\(ch)" }!.rect
+            let r = frames.first { $0.key.id == Layouts.id(for: String(ch)) }!.rect
             return KeyPoint(x: r.midX, y: r.midY)
         }
         var out: [KeyPoint] = [centres[0]]

@@ -1,18 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-/// The English key rows for each layer, like the iPhone's own keyboard.
+/// The key rows for each layer, like the iPhone's own keyboard; the letters come from the language's layout.
 public enum Layouts {
-    public static func rows(layer: Layer, shift: Shift, showsGlobe: Bool) -> [[Key]] {
+    public static func rows(
+        layer: Layer, shift: Shift, showsGlobe: Bool, layout: LetterLayout = .qwerty, spaceLabel: String = "space"
+    ) -> [[Key]] {
         switch layer {
         case .letters:
             let upper = shift != .off
             return [
-                letters("qwertyuiop", upper: upper),
-                letters("asdfghjkl", upper: upper),
+                letters(layout.rows[0], upper: upper),
+                letters(layout.rows[1], upper: upper),
                 [Key(id: "key-shift", kind: .shift, label: "", width: 1.5)]
-                    + letters("zxcvbnm", upper: upper)
+                    + letters(layout.rows[2], upper: upper)
                     + [deleteKey],
-                bottomRow(layerKey: Key(id: "key-123", kind: .layer(.numbers), label: "123", width: 1.25), showsGlobe: showsGlobe),
+                bottomRow(layerKey: Key(id: "key-123", kind: .layer(.numbers), label: "123", width: 1.25), showsGlobe: showsGlobe, spaceLabel: spaceLabel),
             ]
         case .numbers:
             return [
@@ -21,7 +23,7 @@ public enum Layouts {
                 [Key(id: "key-symbols", kind: .layer(.symbols), label: "#+=", width: 1.5)]
                     + characters([".", ",", "?", "!", "'"], width: 1.4)
                     + [deleteKey],
-                bottomRow(layerKey: abcKey, showsGlobe: showsGlobe),
+                bottomRow(layerKey: abcKey, showsGlobe: showsGlobe, spaceLabel: spaceLabel),
             ]
         case .symbols:
             return [
@@ -30,12 +32,13 @@ public enum Layouts {
                 [Key(id: "key-numbers", kind: .layer(.numbers), label: "123", width: 1.5)]
                     + characters([".", ",", "?", "!", "'"], width: 1.4)
                     + [deleteKey],
-                bottomRow(layerKey: abcKey, showsGlobe: showsGlobe),
+                bottomRow(layerKey: abcKey, showsGlobe: showsGlobe, spaceLabel: spaceLabel),
             ]
         }
     }
 
-    /// The id a character key gets: letters and digits keep their name, other characters use their code.
+    /// The id a character key gets: ASCII letters and digits keep their name, other characters use their code
+    /// ("ñ" -> "key-uF1", "." -> "key-u2E").
     public static func id(for character: String) -> String {
         if character.count == 1, let c = character.first, c.isASCII, c.isLetter || c.isNumber {
             return "key-" + character.lowercased()
@@ -48,10 +51,9 @@ public enum Layouts {
     private static let deleteKey = Key(id: "key-delete", kind: .delete, label: "", width: 1.5)
     private static let abcKey = Key(id: "key-abc", kind: .layer(.letters), label: "ABC", width: 1.25)
 
-    private static func letters(_ row: String, upper: Bool) -> [Key] {
-        row.map { c in
-            let s = String(c)
-            return Key(id: id(for: s), kind: .character(s), label: upper ? s.uppercased() : s, width: 1)
+    private static func letters(_ row: [String], upper: Bool) -> [Key] {
+        row.map { s in
+            Key(id: id(for: s), kind: .character(s), label: upper ? s.uppercased() : s, width: 1)
         }
     }
 
@@ -59,10 +61,10 @@ public enum Layouts {
         row.map { Key(id: id(for: $0), kind: .character($0), label: $0, width: width) }
     }
 
-    private static func bottomRow(layerKey: Key, showsGlobe: Bool) -> [Key] {
+    private static func bottomRow(layerKey: Key, showsGlobe: Bool, spaceLabel: String) -> [Key] {
         var row = [layerKey]
         if showsGlobe { row.append(Key(id: "key-globe", kind: .globe, label: "", width: 1.25)) }
-        row.append(Key(id: "key-space", kind: .space, label: "space", width: 0))
+        row.append(Key(id: "key-space", kind: .space, label: spaceLabel, width: 0))
         row.append(Key(id: "key-enter", kind: .enter, label: "return", width: 2.25))
         return row
     }

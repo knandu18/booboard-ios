@@ -48,17 +48,20 @@ public final class Predictor {
     /// Never suggest words flagged as possibly offensive unless typed in full.
     public var blockOffensive = true
 
-    public init(dict: MDict, keyboardWidth: Double = 390, learned: LearnedData = LearnedData()) {
+    public let layout: LetterLayout
+
+    public init(dict: MDict, keyboardWidth: Double = 390, learned: LearnedData = LearnedData(), layout: LetterLayout = .qwerty) {
         self.dict = dict
         self.learned = learned
+        self.layout = layout
         searcher = TrieSearcher(dict)
-        spatial = SpatialModel(width: keyboardWidth)
+        spatial = SpatialModel(width: keyboardWidth, layout: layout)
     }
 
     /// The keyboard's width changed (rotation, other phone): key distances follow.
     public func setKeyboardWidth(_ width: Double) {
         guard width > 0, abs(width - spatial.width) > 0.5 else { return }
-        spatial = SpatialModel(width: width)
+        spatial = SpatialModel(width: width, layout: layout)
     }
 
     public func autoCorrectionReverted(original: String) {
@@ -347,10 +350,21 @@ public final class Predictor {
                 let surface = learned.words[key]?.surface ?? existing?.text ?? surfaceFor(key) ?? key
                 offer(key, existing?.text ?? surface, existing.map { Swift.max($0.score, base) + 0.5 } ?? base)
             }
-        } else {
+        } else if dict.language.hasPrefix("en") {
             for (rank, w) in Self.starters.enumerated() where dict.idOf(w) >= 0 {
                 offer(TextFold.key(w), w, -1.5 - 0.1 * Double(rank))
             }
+        } else {
+            // Other languages: their most frequent words of two letters or more.
+            var rank = 0
+            for id in dict.mostFrequent(12) where dict.wordOf(id).count >= 2 && !(blockOffensive && dict.isOffensiveId(id)) {
+                let w = dict.wordOf(id)
+                offer(TextFold.key(w), w, -2.0 - 0.1 * Double(rank))
+                rank += 1
+                if rank >= 6 { break }
+            }
+        }
+        if previous == nil {
             // Nothing to go on: lean on what the user writes most.
             let top = learned.words.filter { $0.value.commits >= LearnedData.commitsToKnow }
                 .sorted { $0.value.scoreAt(day) > $1.value.scoreAt(day) }

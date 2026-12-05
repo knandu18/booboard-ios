@@ -24,7 +24,10 @@ public struct KeyboardView: View {
                 .frame(height: CGFloat(Metrics.barHeight))
             GeometryReader { geo in
                 let width = Double(geo.size.width)
-                let rows = Layouts.rows(layer: model.state.layer, shift: model.state.shift, showsGlobe: model.showsGlobe)
+                let rows = Layouts.rows(
+                    layer: model.state.layer, shift: model.state.shift, showsGlobe: model.showsGlobe,
+                    layout: model.language.layout, spaceLabel: model.language.name
+                )
                 let placed = Metrics.frames(rows: rows, width: width).map { PlacedKey(key: $0.key, rect: $0.rect) }
                 ZStack(alignment: .topLeading) {
                     ForEach(placed) { item in
@@ -34,9 +37,16 @@ public struct KeyboardView: View {
                     }
                     TrailView(trail: model.trail)
                         .allowsHitTesting(false)
+                    if let popup = model.accents {
+                        AccentPopupView(popup: popup)
+                            .allowsHitTesting(false)
+                    }
                     // One touch layer over all keys, so a finger can slide across them (swipe) and fast two-thumb
                     // typing keeps its order.
                     TouchSurface { event in model.touch(event, placed: placed, width: width) }
+                    if model.showingLanguages {
+                        LanguageList(model: model)
+                    }
                     // For tests: whether swipe typing is ready (its word paths are built once, in the background).
                     Text(model.swipeReady ? "ready" : "building")
                         .font(.system(size: 1))
@@ -50,6 +60,117 @@ public struct KeyboardView: View {
         }
         .background(GlassBoard())
         .frame(height: CGFloat(Metrics.totalHeight))
+    }
+}
+
+/// Accents of a held key, in a row above it; the finger slides to pick one and lifts to type it.
+public struct AccentPopup: Equatable {
+    let touch: ObjectIdentifier
+    /// What each cell types (lower case; shift applies when typed) and what it shows.
+    let options: [String]
+    let labels: [String]
+    let cells: [KeyRect]
+    var selected = 0
+
+    init(touch: ObjectIdentifier, options: [String], labels: [String], key: KeyRect, boardWidth: Double) {
+        self.touch = touch
+        self.options = options
+        self.labels = labels
+        let w = key.width, total = Double(options.count) * key.width
+        var x = key.x
+        if x + total > boardWidth - 3 { x = max(3, boardWidth - 3 - total) }
+        let y = key.y - key.height - 6
+        cells = (0..<options.count).map { KeyRect(x: x + Double($0) * w, y: y, width: w, height: key.height) }
+    }
+
+    mutating func select(x: Double) {
+        guard let first = cells.first, first.width > 0 else { return }
+        selected = min(max(Int((x - first.x) / first.width), 0), options.count - 1)
+    }
+}
+
+struct AccentPopupView: View {
+    let popup: AccentPopup
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            if let first = popup.cells.first, let last = popup.cells.last {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(Color(red: 0.16, green: 0.13, blue: 0.15))
+                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.white.opacity(0.18), lineWidth: 1))
+                    .shadow(color: .black.opacity(0.45), radius: 6, x: 0, y: 3)
+                    .frame(width: CGFloat(last.maxX - first.x + 8), height: CGFloat(first.height + 8))
+                    .position(x: CGFloat((first.x + last.maxX) / 2), y: CGFloat(first.midY))
+            }
+            ForEach(Array(popup.cells.enumerated()), id: \.offset) { i, cell in
+                Text(popup.labels[i])
+                    .font(.system(size: 22))
+                    .foregroundColor(i == popup.selected ? BooColors.ink : .white)
+                    .frame(width: CGFloat(cell.width - 2), height: CGFloat(cell.height - 2))
+                    .background(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(i == popup.selected ? BooColors.lime : Color.clear)
+                    )
+                    .position(x: CGFloat(cell.midX), y: CGFloat(cell.midY))
+                    .accessibilityIdentifier("accent-\(popup.options[i])")
+            }
+        }
+    }
+}
+
+/// The languages to type in, over the keys (holding the space bar opens it).
+struct LanguageList: View {
+    @ObservedObject var model: KeyboardModel
+
+    var body: some View {
+        VStack(spacing: 8) {
+            HStack {
+                Text("Language")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundColor(.white.opacity(0.8))
+                Spacer()
+                Button { model.closeLanguages() } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(.white.opacity(0.8))
+                        .frame(width: 32, height: 28)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Close")
+                .accessibilityIdentifier("lang-close")
+            }
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+                ForEach(Language.all) { language in
+                    let current = language == model.language
+                    Button { model.chooseLanguage(language) } label: {
+                        HStack(spacing: 6) {
+                            Text(language.name)
+                                .font(.system(size: 15, weight: current ? .semibold : .regular))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.7)
+                            Spacer(minLength: 0)
+                            if current { Image(systemName: "checkmark").font(.system(size: 13, weight: .bold)) }
+                        }
+                        .foregroundColor(current ? BooColors.ink : .white)
+                        .padding(.horizontal, 12)
+                        .frame(maxWidth: .infinity, minHeight: 38)
+                        .background(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .fill(current ? BooColors.lime : Color.white.opacity(0.12))
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("lang-\(language.id)")
+                }
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(Color(red: 0.1, green: 0.08, blue: 0.09).opacity(0.97))
+        )
+        .padding(4)
     }
 }
 
@@ -327,6 +448,9 @@ struct KeyCap: View {
             Text(key.label)
                 .font(.system(size: 16, weight: .medium))
                 .foregroundColor(.white.opacity(0.9))
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .padding(.horizontal, 6)
         }
     }
 }
