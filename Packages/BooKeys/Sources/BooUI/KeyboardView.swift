@@ -78,10 +78,11 @@ struct TrailView: View {
                         .frame(width: w, height: h)
                         .background(Capsule().fill(BooColors.lime))
                         .shadow(color: .black.opacity(0.3), radius: 3, x: 0, y: 2)
-                        // Above the fingertip, kept inside the keyboard.
+                        // Above the fingertip, kept inside the keyboard: for the top row it rises over the
+                        // suggestion bar, which has nothing to offer mid-swipe.
                         .position(
                             x: min(max(head.x, w / 2 + 4), geo.size.width - w / 2 - 4),
-                            y: max(h / 2 + 2, head.y - 56 - h / 2)
+                            y: max(h / 2 + 3 - CGFloat(Metrics.barHeight), head.y - 56 - h / 2)
                         )
                         .accessibilityIdentifier("swipe-preview")
                 }
