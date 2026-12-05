@@ -42,45 +42,100 @@ public struct KeyboardView: View {
 }
 
 /// Three suggestions above the keys: the middle one is the best. A bold one is what space will put in;
-/// a word in quotes keeps what you typed.
+/// a word in quotes keeps what you typed. Holding a suggestion shows the forget strip instead.
 struct SuggestionBar: View {
     @ObservedObject var model: KeyboardModel
 
     var body: some View {
-        HStack(spacing: 0) {
-            ForEach(0..<3, id: \.self) { i in
-                slot(i)
-                if i < 2 {
-                    Rectangle()
-                        .fill(Color.white.opacity(0.14))
-                        .frame(width: 1, height: 20)
+        if let held = model.held {
+            ForgetStrip(model: model, word: held.text)
+        } else {
+            HStack(spacing: 0) {
+                ForEach(0..<3, id: \.self) { i in
+                    slot(i)
+                    if i < 2 {
+                        Rectangle()
+                            .fill(Color.white.opacity(0.14))
+                            .frame(width: 1, height: 20)
+                    }
                 }
             }
+            .padding(.horizontal, 4)
         }
-        .padding(.horizontal, 4)
     }
 
     @ViewBuilder private func slot(_ i: Int) -> some View {
         let item = i < model.bar.count ? model.bar[i] : nil
-        Button {
-            if let item { model.pick(item) }
-        } label: {
-            Text(item.map(Self.display) ?? "")
-                .font(.system(size: 17, weight: item?.role == .correction ? .semibold : .regular))
-                .foregroundColor(item?.role == .correction ? BooColors.lime : .white)
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(item == nil)
-        .accessibilityIdentifier("bar-\(i)")
-        .accessibilityLabel(item?.text ?? "")
+        Text(item.map(Self.display) ?? "")
+            .font(.system(size: 17, weight: item?.role == .correction ? .semibold : .regular))
+            .foregroundColor(item?.role == .correction ? BooColors.lime : .white)
+            .lineLimit(1)
+            .minimumScaleFactor(0.6)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Rectangle())
+            // Hold first; a quick tap (the hold failed) picks the word.
+            .gesture(
+                LongPressGesture(minimumDuration: 0.5)
+                    .exclusively(before: TapGesture())
+                    .onEnded { value in
+                        guard let item else { return }
+                        switch value {
+                        case .first: model.hold(item)
+                        case .second: model.pick(item)
+                        }
+                    }
+            )
+            .accessibilityElement(children: .ignore)
+            .accessibilityIdentifier("bar-\(i)")
+            .accessibilityLabel(item?.text ?? "")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { if let item { model.pick(item) } }
+            .accessibilityAction(named: "Never suggest") { if let item { model.hold(item) } }
     }
 
     static func display(_ item: BarItem) -> String {
         item.role == .keep ? "\u{201C}\(item.text)\u{201D}" : item.text
+    }
+}
+
+/// In place of the bar while a suggestion is held: never suggest that word, forget everything learned, or close.
+struct ForgetStrip: View {
+    @ObservedObject var model: KeyboardModel
+    let word: String
+
+    var body: some View {
+        HStack(spacing: 8) {
+            pill("Never suggest \u{201C}\(word)\u{201D}", id: "forget-word") { model.neverSuggestHeld() }
+            pill(model.confirmingForgetAll ? "Tap again to forget all" : "Forget all learned", id: "forget-all",
+                 warning: model.confirmingForgetAll) { model.forgetAllTapped() }
+            Button { model.closeForgetStrip() } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundColor(.white.opacity(0.8))
+                    .frame(width: 34, height: 34)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Close")
+            .accessibilityIdentifier("forget-close")
+        }
+        .padding(.horizontal, 8)
+    }
+
+    private func pill(_ title: String, id: String, warning: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 14, weight: .medium))
+                .foregroundColor(warning ? BooColors.ink : .white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .padding(.horizontal, 12)
+                .frame(maxWidth: .infinity, minHeight: 32)
+                .background(
+                    Capsule().fill(warning ? BooColors.lime : Color.white.opacity(0.14))
+                )
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(id)
     }
 }
 

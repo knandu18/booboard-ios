@@ -33,7 +33,6 @@ struct HomeView: View {
 
                 TextField("Try it here", text: $text)
                     .accessibilityIdentifier("tryField")
-                    .autocorrectionDisabled()
                     .padding(14)
                     .background(Color.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
 
@@ -42,6 +41,8 @@ struct HomeView: View {
                     Text("1. Open Settings, then General, Keyboard, Keyboards.")
                     Text("2. Tap Add New Keyboard and pick BooBoard.")
                     Text("BooBoard never asks for Full Access, so iOS keeps it off the internet.")
+                        .foregroundColor(.secondary)
+                    Text("It learns the words you use and keeps them only inside the keyboard on this phone. Hold a suggestion to never see it again or to forget everything it learned. Deleting BooBoard deletes them too.")
                         .foregroundColor(.secondary)
                     Button("Open Settings") {
                         if let url = URL(string: UIApplication.openSettingsURLString) {

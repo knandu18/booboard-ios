@@ -169,3 +169,147 @@ final class TypingEngineTests: XCTestCase {
         XCTAssertNil(TextContext.previousWord("Hi. you"))
     }
 }
+
+final class LearningTests: XCTestCase {
+    private final class Field {
+        var text = ""
+        let engine: TypingEngine
+        var clock = 100.0
+
+        init(learned: LearnedData = LearnedData()) {
+            engine = TypingEngine(predictor: Predictor(dict: PredictorTests.dict, learned: learned))
+        }
+
+        var predictor: Predictor { engine.predictor! }
+
+        func key(_ kind: KeyKind) {
+            apply(engine.press(Key(id: "x", kind: kind, label: "", width: 1), before: text, now: clock))
+            clock += 1
+            engine.textChanged(before: text)
+        }
+
+        func type(_ s: String) {
+            for ch in s { key(ch == " " ? .space : .character(String(ch).lowercased())) }
+        }
+
+        /// Types [word] and a space; if space "fixed" it, undoes the fix with delete and presses space again.
+        func typeKeeping(_ word: String) {
+            type(word + " ")
+            if !text.lowercased().hasSuffix(word + " ") {
+                key(.delete)
+                key(.space)
+            }
+        }
+
+        func apply(_ edits: [TextEdit]) {
+            for e in edits {
+                switch e {
+                case .insert(let s): text += s
+                case .deleteBackward: if !text.isEmpty { text.removeLast() }
+                case .nextKeyboard: break
+                }
+            }
+        }
+
+        var barTexts: [String] { engine.bar.compactMap { $0?.text } }
+    }
+
+    func testNewWordIsLearnedAfterTwoUses() {
+        let f = Field()
+        f.typeKeeping("zorblax")
+        XCTAssertFalse(f.predictor.learned.isConfirmed("zorblax"))
+        f.typeKeeping("zorblax")
+        XCTAssertTrue(f.predictor.learned.isConfirmed("zorblax"))
+        f.type("zorbl")
+        XCTAssertTrue(f.barTexts.contains("zorblax"), "\(f.barTexts)")
+    }
+
+    func testLearnedWordIsNotCorrectedInANewSession() {
+        let first = Field()
+        first.typeKeeping("zorblax")
+        first.typeKeeping("zorblax")
+        let saved = LearnedData.decode(first.predictor.learned.encode())
+        let next = Field(learned: saved)
+        next.type("zorblax ")
+        XCTAssertEqual(next.text, "Zorblax ")
+    }
+
+    func testNeverSuggest() {
+        let f = Field()
+        f.typeKeeping("zorblax")
+        f.typeKeeping("zorblax")
+        f.engine.neverSuggest("zorblax")
+        f.type("zorbl")
+        XCTAssertFalse(f.barTexts.contains("zorblax"), "\(f.barTexts)")
+        XCTAssertTrue(f.predictor.learned.blocked.contains("zorblax"))
+    }
+
+    func testForgetAll() {
+        let f = Field()
+        f.typeKeeping("zorblax")
+        f.typeKeeping("zorblax")
+        f.engine.forgetAll()
+        XCTAssertTrue(f.predictor.learned.isEmpty)
+    }
+
+    func testNoLearningWhenTheFieldSaysNo() {
+        let f = Field()
+        f.engine.learningEnabled = false
+        f.typeKeeping("zorblax")
+        f.typeKeeping("zorblax")
+        XCTAssertTrue(f.predictor.learned.words.isEmpty)
+    }
+
+    func testLearnedPairsComeFirst() {
+        let f = Field()
+        for _ in 0..<3 {
+            f.type("thank ")
+            f.typeKeeping("zorblax")
+        }
+        XCTAssertGreaterThan(f.predictor.learned.bigramScore("thank", "zorblax", f.predictor.today()), 0)
+        f.type("thank ")
+        XCTAssertTrue(f.barTexts.contains("zorblax"), "\(f.barTexts)")
+    }
+
+    func testSecretsAreNeverLearned() {
+        XCTAssertTrue(LearnFilter.isLearnable("hello"))
+        XCTAssertTrue(LearnFilter.isLearnable("don't"))
+        XCTAssertFalse(LearnFilter.isLearnable("abc123"))
+        XCTAssertFalse(LearnFilter.isLearnable("camelCase"))
+        XCTAssertFalse(LearnFilter.isLearnable("aaaa"))
+        XCTAssertFalse(LearnFilter.isLearnable("xkcdqzt"))
+        XCTAssertFalse(LearnFilter.isLearnable("a"))
+        XCTAssertFalse(LearnFilter.isLearnable("qwzrtplkmnbvcx"))
+    }
+
+    func testSavedFileRoundTrip() throws {
+        let data = LearnedData()
+        data.commitWord("zorblax", surface: "zorblax", today: 20_000, novel: true)
+        data.commitWord("zorblax", surface: "zorblax", today: 20_001, novel: true)
+        data.commitBigram("thank", "zorblax", today: 20_001)
+        data.blocked.insert("meh")
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let store = LearnedStore(url: dir.appendingPathComponent("learned_en.json"))
+        XCTAssertTrue(store.save(data))
+        XCTAssertFalse(data.dirty)
+        let back = store.load()
+        XCTAssertTrue(back.isConfirmed("zorblax"))
+        XCTAssertGreaterThan(back.bigramScore("thank", "zorblax", 20_001), 0)
+        XCTAssertEqual(back.blocked, ["meh"])
+        back.clear()
+        XCTAssertTrue(store.save(back))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: store.url.path))
+        try? FileManager.default.removeItem(at: dir)
+    }
+
+    func testCorruptFileGivesEmptyData() {
+        XCTAssertTrue(LearnedData.decode(Data("not json".utf8)).isEmpty)
+        XCTAssertTrue(LearnedData.decode(Data("{\"v\":99}".utf8)).isEmpty)
+    }
+
+    func testCountsFade() {
+        let data = LearnedData()
+        data.commitWord("zorblax", surface: "zorblax", today: 1000, novel: true)
+        XCTAssertEqual(data.words["zorblax"]!.scoreAt(1090), 0.5, accuracy: 0.001)
+    }
+}

@@ -5,22 +5,26 @@ import SwiftUI
 import UIKit
 
 /// The keyboard extension. It never asks for Full Access, so iOS gives it no network and no shared storage:
-/// it only reads the text around the cursor and types into the field.
+/// it only reads the text around the cursor and types into the field. Learned words stay in its own file.
 final class KeyboardViewController: UIInputViewController {
-    private let model = KeyboardModel(predictor: KeyboardViewController.loadPredictor())
+    private let store = LearnedStore.standard()
+    private lazy var model = KeyboardModel(predictor: loadPredictor())
     private var host: UIHostingController<KeyboardView>?
+    private var saveTimer: Timer?
 
-    /// The English dictionary inside the keyboard, memory-mapped. Without it the keyboard still types.
-    private static func loadPredictor() -> Predictor? {
+    /// The English dictionary inside the keyboard (memory-mapped) and the words this keyboard learned.
+    /// Without the dictionary the keyboard still types.
+    private func loadPredictor() -> Predictor? {
         guard let path = Bundle.main.path(forResource: "en", ofType: "mdict"),
               let dict = try? MDict(path: path) else { return nil }
-        return Predictor(dict: dict, keyboardWidth: Double(UIScreen.main.bounds.width))
+        return Predictor(dict: dict, keyboardWidth: Double(UIScreen.main.bounds.width), learned: store?.load() ?? LearnedData())
     }
 
     override func viewDidLoad() {
         super.viewDidLoad()
         model.contextBefore = { [weak self] in self?.textDocumentProxy.documentContextBeforeInput }
         model.perform = { [weak self] edits in self?.apply(edits) }
+        model.learnedChanged = { [weak self] in self?.scheduleSave() }
 
         let host = UIHostingController(rootView: KeyboardView(model: model))
         host.view.backgroundColor = .clear
@@ -42,7 +46,13 @@ final class KeyboardViewController: UIInputViewController {
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        readField()
         model.textChanged()
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        saveNow()
     }
 
     override func viewWillLayoutSubviews() {
@@ -54,7 +64,19 @@ final class KeyboardViewController: UIInputViewController {
 
     override func textDidChange(_ textInput: UITextInput?) {
         super.textDidChange(textInput)
+        readField()
         model.textChanged()
+    }
+
+    /// Email, web-address and number fields get no suggestions; fields with autocorrect off get no autocorrect and
+    /// no learning. (iOS shows its own keyboard in password fields.)
+    private func readField() {
+        let proxy = textDocumentProxy
+        let type = proxy.keyboardType ?? .default
+        let plain: Set<UIKeyboardType> = [.emailAddress, .URL, .numberPad, .phonePad, .decimalPad, .asciiCapableNumberPad, .namePhonePad]
+        let suggestions = !plain.contains(type)
+        let autocorrect = suggestions && (proxy.autocorrectionType ?? .default) != .no
+        model.setField(suggestions: suggestions, autocorrect: autocorrect, learning: autocorrect)
     }
 
     private func apply(_ edits: [TextEdit]) {
@@ -65,5 +87,21 @@ final class KeyboardViewController: UIInputViewController {
             case .nextKeyboard: advanceToNextInputMode()
             }
         }
+    }
+
+    // MARK: - Saving learned words
+
+    private func scheduleSave() {
+        guard saveTimer == nil else { return }
+        saveTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: false) { [weak self] _ in
+            self?.saveNow()
+        }
+    }
+
+    private func saveNow() {
+        saveTimer?.invalidate()
+        saveTimer = nil
+        guard let learned = model.engine.predictor?.learned else { return }
+        store?.save(learned)
     }
 }

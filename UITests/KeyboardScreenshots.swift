@@ -61,6 +61,57 @@ final class KeyboardScreenshots: XCTestCase {
         sleep(1)
         shot("07-numbers")
         board.tap("key-abc", layer: .numbers)
+
+        // Learning: a made-up word kept twice becomes known and is suggested.
+        for _ in 0..<2 {
+            type("zorblax ", on: board)
+            if !((field.value as? String ?? "").lowercased().hasSuffix("zorblax ")) {
+                board.tap("key-delete")   // undo the "fix"
+                board.tap("key-space")
+            }
+        }
+        type("zorbl", on: board)
+        sleep(1)
+        shot("08-learned-word")
+        let barNow = barLabels()
+        note("bar after zorbl: " + barNow.joined(separator: " | "))
+        XCTAssertTrue(barNow.contains("zorblax"), "learned word not suggested")
+
+        // Hold it: never suggest it again.
+        if let i = barNow.firstIndex(of: "zorblax") {
+            app.descendants(matching: .any)["bar-\(i)"].press(forDuration: 1.0)
+            sleep(1)
+            shot("09-forget-strip")
+            let never = app.descendants(matching: .any)["forget-word"]
+            if never.waitForExistence(timeout: 3) {
+                never.tap()
+                sleep(1)
+                note("bar after never suggest: " + barLabels().joined(separator: " | "))
+                XCTAssertFalse(barLabels().contains("zorblax"), "word still suggested after Never suggest")
+                shot("10-after-never-suggest")
+            } else {
+                XCTFail("forget strip did not open")
+            }
+        }
+
+        // Forget everything: asks for a second tap.
+        let anySlot = (0..<3).first { !app.descendants(matching: .any)["bar-\($0)"].label.isEmpty }
+        if let anySlot {
+            app.descendants(matching: .any)["bar-\(anySlot)"].press(forDuration: 1.0)
+            let all = app.descendants(matching: .any)["forget-all"]
+            if all.waitForExistence(timeout: 3) {
+                all.tap()
+                sleep(1)
+                shot("11-forget-all-confirm")
+                all.tap()
+                sleep(1)
+                shot("12-forgot-all")
+            }
+        }
+    }
+
+    private func barLabels() -> [String] {
+        (0..<3).map { app.descendants(matching: .any)["bar-\($0)"].label }
     }
 
     private func type(_ text: String, on board: Board) {

@@ -62,6 +62,12 @@ public final class TypingEngine {
     public private(set) var bar: [BarItem?] = [nil, nil, nil]
     public var predictor: Predictor?
 
+    /// What the text field allows. Email, web-address and number fields: no suggestions at all. Fields that turn
+    /// autocorrect off: suggestions, but no autocorrect and no learning.
+    public var suggestionsEnabled = true
+    public var autocorrectEnabled = true
+    public var learningEnabled = true
+
     /// Tap points of the word being typed, one per character.
     private var taps: [KeyPoint?] = []
     private var tapsWord = ""
@@ -92,8 +98,10 @@ public final class TypingEngine {
             lastCorrection = nil
             if base == [.insert(" ")], let fix = autoCorrection(for: word, before: before) {
                 lastCorrection = (word, fix, " ")
+                commit(fix, before: before)
                 return replace(word, with: fix) + base
             }
+            commit(word, before: before)
             return base
 
         case .character(let c) where Self.wordEnders.contains(c):
@@ -101,8 +109,10 @@ public final class TypingEngine {
             lastCorrection = nil
             if let fix = autoCorrection(for: word, before: before) {
                 lastCorrection = (word, fix, c)
+                commit(fix, before: before)
                 return replace(word, with: fix) + base
             }
+            commit(word, before: before)
             return base
 
         case .character:
@@ -117,6 +127,7 @@ public final class TypingEngine {
 
         case .enter:
             lastCorrection = nil
+            commit(word, before: before)
             return state.press(key.kind, before: before, at: now)
 
         case .shift, .layer, .globe:
@@ -132,19 +143,35 @@ public final class TypingEngine {
         case .prediction:
             var edits: [TextEdit] = []
             if let last = before?.last, !last.isWhitespace { edits.append(.insert(" ")) }
+            commit(item.text, before: before)
             return edits + [.insert(item.text + " ")]
         case .keep:
             predictor?.autoCorrectionReverted(original: word)
+            commit(item.text, before: before)
             return replace(word, with: item.text) + [.insert(" ")]
         case .correction, .candidate:
+            commit(item.text, before: before)
             return replace(word, with: item.text) + [.insert(" ")]
         }
     }
 
+    /// "Never suggest" a word: it is forgotten and kept out of the bar.
+    public func neverSuggest(_ text: String) {
+        predictor?.blockWord(text)
+    }
+
+    /// Forgets every learned word and the "never suggest" list.
+    public func forgetAll() {
+        predictor?.clearLearned()
+    }
+
+    /// Learned data changed since the last save.
+    public var learnedNeedsSaving: Bool { predictor?.learned.dirty ?? false }
+
     /// Call after every change to the text: updates shift and the bar.
     public func textChanged(before: String?) {
         state.textChanged(before: before)
-        guard let predictor else {
+        guard let predictor, suggestionsEnabled else {
             bar = [nil, nil, nil]
             return
         }
@@ -182,13 +209,21 @@ public final class TypingEngine {
             typed: word,
             previous: TextContext.previousWord(before),
             taps: wordTaps,
-            startOfSentence: KeyboardState.startsSentence(head)
+            startOfSentence: KeyboardState.startsSentence(head),
+            autocorrect: autocorrectEnabled
         )
     }
 
     private func autoCorrection(for word: String, before: String?) -> String? {
-        guard !word.isEmpty, let fix = suggestions(for: word, before: before).autoCorrection?.text, fix != word else { return nil }
+        guard suggestionsEnabled, autocorrectEnabled, !word.isEmpty,
+              let fix = suggestions(for: word, before: before).autoCorrection?.text, fix != word else { return nil }
         return fix
+    }
+
+    /// The word before the cursor was finished as [text]: the predictor may learn it.
+    private func commit(_ text: String, before: String?) {
+        guard suggestionsEnabled, !text.isEmpty, let predictor else { return }
+        predictor.wordCommitted(text, previous: TextContext.previousWord(before), allowLearning: learningEnabled)
     }
 
     private func replace(_ word: String, with text: String) -> [TextEdit] {
