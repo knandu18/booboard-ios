@@ -7,8 +7,15 @@ import UIKit
 /// The keyboard extension. It never asks for Full Access, so iOS gives it no network and no shared storage:
 /// it only reads the text around the cursor and types into the field.
 final class KeyboardViewController: UIInputViewController {
-    private let model = KeyboardModel()
+    private let model = KeyboardModel(predictor: KeyboardViewController.loadPredictor())
     private var host: UIHostingController<KeyboardView>?
+
+    /// The English dictionary inside the keyboard, memory-mapped. Without it the keyboard still types.
+    private static func loadPredictor() -> Predictor? {
+        guard let path = Bundle.main.path(forResource: "en", ofType: "mdict"),
+              let dict = try? MDict(path: path) else { return nil }
+        return Predictor(dict: dict, keyboardWidth: Double(UIScreen.main.bounds.width))
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -26,11 +33,16 @@ final class KeyboardViewController: UIInputViewController {
             host.view.topAnchor.constraint(equalTo: view.topAnchor),
             host.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
         ])
-        let height = view.heightAnchor.constraint(equalToConstant: CGFloat(Metrics.height))
+        let height = view.heightAnchor.constraint(equalToConstant: CGFloat(Metrics.totalHeight))
         height.priority = UILayoutPriority(999)
         height.isActive = true
         host.didMove(toParent: self)
         self.host = host
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        model.textChanged()
     }
 
     override func viewWillLayoutSubviews() {

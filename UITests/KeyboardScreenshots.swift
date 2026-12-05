@@ -39,22 +39,34 @@ final class KeyboardScreenshots: XCTestCase {
             return
         }
 
-        for c in "hello booboard" {
-            board.tap(c == " " ? "key-space" : Layouts.id(for: String(c)))
-        }
+        // A sentence with mistakes: space fixes "dont" and "teh".
+        type("i dont like teh", on: board)
         sleep(1)
-        shot("04-typed")
+        shot("04-suggestions")
+        note("bar: " + (0..<3).map { app.descendants(matching: .any)["bar-\($0)"].label }.joined(separator: " | "))
+        type(" rain ", on: board)
+        sleep(1)
+        shot("05-corrected")
         let typed = field.value as? String ?? ""
         note("text field: \(typed)")
-        XCTAssertEqual(typed, "Hello booboard")
+        XCTAssertEqual(typed, "I don't like the rain ")
+
+        // Next-word suggestions after "thank".
+        type("thank ", on: board)
+        sleep(1)
+        shot("06-next-word")
+        note("bar after thank: " + (0..<3).map { app.descendants(matching: .any)["bar-\($0)"].label }.joined(separator: " | "))
 
         board.tap("key-123")
         sleep(1)
-        shot("05-numbers")
+        shot("07-numbers")
         board.tap("key-abc", layer: .numbers)
-        board.tap("key-shift")
-        sleep(1)
-        shot("06-shift")
+    }
+
+    private func type(_ text: String, on board: Board) {
+        for c in text {
+            board.tap(c == " " ? "key-space" : Layouts.id(for: String(c)))
+        }
     }
 
     // MARK: - Finding the keyboard

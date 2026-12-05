@@ -4,17 +4,19 @@ The iPhone version of [BooBoard](https://booboard.com), the private keyboard tha
 anywhere. The Android app lives at [knandu18/booboard](https://github.com/knandu18/booboard).
 
 **Status:** an early test. The keyboard types English letters, numbers and symbols in BooBoard's dark glass look,
-with shift, caps lock, a capital at the start of sentences, and a full stop on a double space. Predictions,
-autocorrect and swipe come later. It is built and tried on GitHub's Macs with the iPhone simulator; it has not
-been on a real iPhone yet.
+with shift, caps lock, a capital at the start of sentences, and a full stop on a double space. It suggests words
+as you type, fixes typos when you press space (delete right after undoes the fix) and suggests the next word,
+using the same English dictionary and rules as the Android app. Learning your own words, swipe and other languages
+come later. It is built and tried on GitHub's Macs with the iPhone simulator; it has not been on a real iPhone yet.
 
 **Privacy:** the keyboard never asks for Full Access, so iOS gives it no network and no shared storage. It only
 reads the text around the cursor and types into the field.
 
 ## How it is built
 
-- `Packages/BooKeys`: the keyboard's logic (layouts, shift, key positions) with tests (`swift test`), and `BooUI`,
-  the SwiftUI keyboard drawn by both the keyboard and the app.
+- `Packages/BooKeys`: the keyboard's logic (layouts, shift, key positions, dictionary reader, suggestions and
+  autocorrect) with tests (`swift test`), and `BooUI`, the SwiftUI keyboard drawn by both the keyboard and the app.
+- `Dictionaries/en.mdict`: the English dictionary (see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).
 - `Keyboard/`: the keyboard extension. `App/`: the BooBoard app, which explains how to turn the keyboard on.
 - `UITests/`: turns the keyboard on in the simulator, types with it and saves screenshots.
 - `project.yml`: the Xcode project, generated with [XcodeGen](https://github.com/yonaskolb/XcodeGen).

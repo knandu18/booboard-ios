@@ -60,6 +60,7 @@ struct HomeView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
+                    .onAppear { preview.showPreviewBar(["Thanks", "I", "The"]) }
             }
             .padding(20)
         }

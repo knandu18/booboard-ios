@@ -1,0 +1,197 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+/// Reading words out of the text before the cursor.
+public enum TextContext {
+    static func isWordChar(_ c: Character) -> Bool {
+        c.isLetter || c.isNumber || c == "'" || c == "’" || c == "-"
+    }
+
+    /// The word being typed: the letters right before the cursor.
+    public static func currentWord(_ before: String?) -> String {
+        guard let before else { return "" }
+        var start = before.endIndex
+        while start > before.startIndex {
+            let prev = before.index(before: start)
+            guard isWordChar(before[prev]) else { break }
+            start = prev
+        }
+        return String(before[start...])
+    }
+
+    /// The word before the current one, when only spaces (or a comma) sit between them. Nil after a full stop.
+    public static func previousWord(_ before: String?) -> String? {
+        guard let before else { return nil }
+        let word = currentWord(before)
+        var rest = before.dropLast(word.count)
+        var sawSeparator = false
+        while let last = rest.last, last == " " || last == "," {
+            rest = rest.dropLast()
+            sawSeparator = true
+        }
+        guard sawSeparator || word.isEmpty else { return nil }
+        let previous = currentWord(String(rest))
+        return previous.isEmpty ? nil : previous
+    }
+}
+
+/// One slot of the suggestion bar.
+public struct BarItem: Equatable, Sendable {
+    public enum Role: Equatable, Sendable {
+        /// The typed word itself, shown in quotes: picking it keeps it as typed.
+        case keep
+        /// What space will change the word to (shown bold).
+        case correction
+        case candidate
+        case prediction
+    }
+
+    public let text: String
+    public let role: Role
+
+    public init(_ text: String, role: Role) {
+        self.text = text
+        self.role = role
+    }
+}
+
+/// The keyboard's typing logic: shift and layers ([KeyboardState]), the suggestion bar, autocorrect on space or
+/// punctuation, and undoing an autocorrection with delete. Pure: it is told the text before the cursor and returns edits.
+public final class TypingEngine {
+    public private(set) var state = KeyboardState()
+    /// Three slots, left to right; nil is an empty slot.
+    public private(set) var bar: [BarItem?] = [nil, nil, nil]
+    public var predictor: Predictor?
+
+    /// Tap points of the word being typed, one per character.
+    private var taps: [KeyPoint?] = []
+    private var tapsWord = ""
+    /// The last autocorrection, while delete can still undo it.
+    private var lastCorrection: (original: String, corrected: String, tail: String)?
+
+    /// Characters that end a word and apply an autocorrection, like space does.
+    static let wordEnders: Set<String> = [".", ",", "?", "!", ";", ":"]
+
+    public init(predictor: Predictor? = nil) {
+        self.predictor = predictor
+    }
+
+    public func press(_ key: Key, at point: KeyPoint? = nil, before: String?, now: Double) -> [TextEdit] {
+        let word = TextContext.currentWord(before)
+        switch key.kind {
+        case .delete:
+            if let lc = lastCorrection, let before, before.hasSuffix(lc.corrected + lc.tail) {
+                lastCorrection = nil
+                predictor?.autoCorrectionReverted(original: lc.original)
+                return Array(repeating: TextEdit.deleteBackward, count: (lc.corrected + lc.tail).count) + [.insert(lc.original)]
+            }
+            lastCorrection = nil
+            return state.press(.delete, before: before, at: now)
+
+        case .space:
+            let base = state.press(.space, before: before, at: now)
+            lastCorrection = nil
+            if base == [.insert(" ")], let fix = autoCorrection(for: word, before: before) {
+                lastCorrection = (word, fix, " ")
+                return replace(word, with: fix) + base
+            }
+            return base
+
+        case .character(let c) where Self.wordEnders.contains(c):
+            let base = state.press(key.kind, before: before, at: now)
+            lastCorrection = nil
+            if let fix = autoCorrection(for: word, before: before) {
+                lastCorrection = (word, fix, c)
+                return replace(word, with: fix) + base
+            }
+            return base
+
+        case .character:
+            lastCorrection = nil
+            if word != tapsWord { taps = Array(repeating: nil, count: word.count) }
+            let base = state.press(key.kind, before: before, at: now)
+            if case .insert(let text)? = base.first {
+                taps.append(point)
+                tapsWord = word + text
+            }
+            return base
+
+        case .enter:
+            lastCorrection = nil
+            return state.press(key.kind, before: before, at: now)
+
+        case .shift, .layer, .globe:
+            return state.press(key.kind, before: before, at: now)
+        }
+    }
+
+    /// The user tapped a slot of the bar.
+    public func pick(_ item: BarItem, before: String?) -> [TextEdit] {
+        lastCorrection = nil
+        let word = TextContext.currentWord(before)
+        switch item.role {
+        case .prediction:
+            var edits: [TextEdit] = []
+            if let last = before?.last, !last.isWhitespace { edits.append(.insert(" ")) }
+            return edits + [.insert(item.text + " ")]
+        case .keep:
+            predictor?.autoCorrectionReverted(original: word)
+            return replace(word, with: item.text) + [.insert(" ")]
+        case .correction, .candidate:
+            return replace(word, with: item.text) + [.insert(" ")]
+        }
+    }
+
+    /// Call after every change to the text: updates shift and the bar.
+    public func textChanged(before: String?) {
+        state.textChanged(before: before)
+        guard let predictor else {
+            bar = [nil, nil, nil]
+            return
+        }
+        let word = TextContext.currentWord(before)
+        if word.isEmpty {
+            // Between words: next-word predictions (only after a space, or at the start).
+            if let last = before?.last, !last.isWhitespace {
+                bar = [nil, nil, nil]
+                return
+            }
+            let previous = KeyboardState.startsSentence(before) ? nil : TextContext.previousWord(before)
+            let p = predictor.predictNext(previous: previous, max: 3).map { BarItem($0.text, role: .prediction) }
+            bar = [p.count > 1 ? p[1] : nil, p.first, p.count > 2 ? p[2] : nil]
+            return
+        }
+        let result = suggestions(for: word, before: before)
+        let keep = BarItem(word, role: .keep)
+        let others = result.suggestions
+            .filter { $0.kind != .typed && $0.text != result.autoCorrection?.text && $0.text != word }
+            .map { BarItem($0.text, role: .candidate) }
+        if let auto = result.autoCorrection {
+            bar = [keep, BarItem(auto.text, role: .correction), others.first]
+        } else {
+            bar = [others.first, keep, others.count > 1 ? others[1] : nil]
+        }
+    }
+
+    // MARK: - Helpers
+
+    private func suggestions(for word: String, before: String?) -> SuggestionResult {
+        guard let predictor, !word.isEmpty else { return .empty }
+        let wordTaps = (word == tapsWord && taps.count == word.count) ? taps : []
+        let head = before.map { String($0.dropLast(word.count)) }
+        return predictor.suggest(
+            typed: word,
+            previous: TextContext.previousWord(before),
+            taps: wordTaps,
+            startOfSentence: KeyboardState.startsSentence(head)
+        )
+    }
+
+    private func autoCorrection(for word: String, before: String?) -> String? {
+        guard !word.isEmpty, let fix = suggestions(for: word, before: before).autoCorrection?.text, fix != word else { return nil }
+        return fix
+    }
+
+    private func replace(_ word: String, with text: String) -> [TextEdit] {
+        Array(repeating: TextEdit.deleteBackward, count: word.count) + [.insert(text)]
+    }
+}

@@ -19,19 +19,68 @@ public struct KeyboardView: View {
     }
 
     public var body: some View {
-        GeometryReader { geo in
-            let rows = Layouts.rows(layer: model.state.layer, shift: model.state.shift, showsGlobe: model.showsGlobe)
-            let placed = Metrics.frames(rows: rows, width: Double(geo.size.width)).map { PlacedKey(key: $0.key, rect: $0.rect) }
-            ZStack(alignment: .topLeading) {
-                GlassBoard()
-                ForEach(placed) { item in
-                    KeyCap(key: item.key, shift: model.state.shift, model: model)
-                        .frame(width: CGFloat(item.rect.width), height: CGFloat(item.rect.height))
-                        .position(x: CGFloat(item.rect.midX), y: CGFloat(item.rect.midY))
+        VStack(spacing: 0) {
+            SuggestionBar(model: model)
+                .frame(height: CGFloat(Metrics.barHeight))
+            GeometryReader { geo in
+                let width = Double(geo.size.width)
+                let rows = Layouts.rows(layer: model.state.layer, shift: model.state.shift, showsGlobe: model.showsGlobe)
+                let placed = Metrics.frames(rows: rows, width: width).map { PlacedKey(key: $0.key, rect: $0.rect) }
+                ZStack(alignment: .topLeading) {
+                    ForEach(placed) { item in
+                        KeyCap(key: item.key, rect: item.rect, boardWidth: width, shift: model.state.shift, model: model)
+                            .frame(width: CGFloat(item.rect.width), height: CGFloat(item.rect.height))
+                            .position(x: CGFloat(item.rect.midX), y: CGFloat(item.rect.midY))
+                    }
+                }
+            }
+            .frame(height: CGFloat(Metrics.height))
+        }
+        .background(GlassBoard())
+        .frame(height: CGFloat(Metrics.totalHeight))
+    }
+}
+
+/// Three suggestions above the keys: the middle one is the best. A bold one is what space will put in;
+/// a word in quotes keeps what you typed.
+struct SuggestionBar: View {
+    @ObservedObject var model: KeyboardModel
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(0..<3, id: \.self) { i in
+                slot(i)
+                if i < 2 {
+                    Rectangle()
+                        .fill(Color.white.opacity(0.14))
+                        .frame(width: 1, height: 20)
                 }
             }
         }
-        .frame(height: CGFloat(Metrics.height))
+        .padding(.horizontal, 4)
+    }
+
+    @ViewBuilder private func slot(_ i: Int) -> some View {
+        let item = i < model.bar.count ? model.bar[i] : nil
+        Button {
+            if let item { model.pick(item) }
+        } label: {
+            Text(item.map(Self.display) ?? "")
+                .font(.system(size: 17, weight: item?.role == .correction ? .semibold : .regular))
+                .foregroundColor(item?.role == .correction ? BooColors.lime : .white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(item == nil)
+        .accessibilityIdentifier("bar-\(i)")
+        .accessibilityLabel(item?.text ?? "")
+    }
+
+    static func display(_ item: BarItem) -> String {
+        item.role == .keep ? "\u{201C}\(item.text)\u{201D}" : item.text
     }
 }
 
@@ -59,6 +108,9 @@ struct GlassBoard: View {
 /// One key: draws itself, and handles its touch. Delete repeats while held.
 struct KeyCap: View {
     let key: Key
+    /// Where the key sits on the board, to turn a touch into a board point for the typo model.
+    let rect: KeyRect
+    let boardWidth: Double
     let shift: Shift
     @ObservedObject var model: KeyboardModel
 
@@ -84,10 +136,13 @@ struct KeyCap: View {
                     pressed = true
                     if key.kind == .delete { startDeleting() }
                 }
-                .onEnded { _ in
+                .onEnded { value in
                     pressed = false
                     stopDeleting()
-                    if key.kind != .delete { model.tap(key) }
+                    if key.kind != .delete {
+                        let point = KeyPoint(x: rect.x + Double(value.location.x), y: rect.y + Double(value.location.y))
+                        model.tap(key, at: point, width: boardWidth)
+                    }
                 }
         )
         .accessibilityElement(children: .ignore)

@@ -22,8 +22,12 @@ public struct KeyRect: Equatable, Sendable {
 
 /// Sizes of the board. The view and the UI tests both place keys with [frames], so a tap lands where a key is drawn.
 public enum Metrics {
-    /// Height of the keyboard view, in points.
+    /// Height of the key area, in points.
     public static let height = 232.0
+    /// Height of the suggestion bar above the keys.
+    public static let barHeight = 42.0
+    /// Height of the whole keyboard view: bar plus keys.
+    public static var totalHeight: Double { barHeight + height }
     public static let sidePadding = 3.0
     public static let topPadding = 8.0
     public static let bottomPadding = 4.0

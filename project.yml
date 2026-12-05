@@ -46,7 +46,11 @@ targets:
   BooBoardKeyboard:
     type: app-extension
     platform: iOS
-    sources: [Keyboard]
+    sources:
+      - path: Keyboard
+      # English dictionary (AOSP word list, Apache-2.0; see THIRD_PARTY_NOTICES.md), read memory-mapped.
+      - path: Dictionaries/en.mdict
+        buildPhase: resources
     dependencies:
       - package: BooKeys
         product: BooKeys
