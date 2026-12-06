@@ -111,7 +111,8 @@ final class KeyboardScreenshots: XCTestCase {
 
         // Swipe typing: wait until the word paths are built (first use), then swipe a few short words.
         let status = app.descendants(matching: .any)["swipe-status"]
-        let deadline = Date().addingTimeInterval(150)
+        // Slow GitHub Macs have needed several minutes for the first build.
+        let deadline = Date().addingTimeInterval(420)
         while status.label != "ready" && Date() < deadline { sleep(2) }
         note("swipe status: \(status.label)")
         board.tap("key-space")
