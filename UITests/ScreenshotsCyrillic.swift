@@ -196,12 +196,12 @@ final class ScreenshotsCyrillic: XCTestCase {
         let group = DispatchGroup()
         if let name {
             group.enter()
-            DispatchQueue.global().asyncAfter(deadline: .now() + 1.7) { [self] in
+            DispatchQueue.global().asyncAfter(deadline: .now() + 2.6) { [self] in
                 shotFile(name)
                 group.leave()
             }
         }
-        start.press(forDuration: 0.8, thenDragTo: target, withVelocity: .default, thenHoldForDuration: name == nil ? 0.2 : 2.5)
+        start.press(forDuration: 0.8, thenDragTo: target, withVelocity: .default, thenHoldForDuration: name == nil ? 0.2 : 3.5)
         if name != nil { _ = group.wait(timeout: .now() + 8) }
     }
 
