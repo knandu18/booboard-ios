@@ -30,6 +30,8 @@ public final class SwipeDecoder {
         public let geo: Double
         public let logProb: Double
         public let learned: Bool
+        /// Which dictionary [id] belongs to: 0 for the first language, 1 for the second language of a blend.
+        public var slot = 0
     }
 
     /// How many of the most frequent words get a path.
@@ -41,6 +43,9 @@ public final class SwipeDecoder {
     private let base: SwipeTemplates
     private var extras: SwipeTemplates?
     private var extraWords: [String] = []
+    /// The second language of a blend: its dictionary and its words' paths on this decoder's (the first language's)
+    /// layout. Set once, before the decoder is shared.
+    private var second: (dict: MDict, templates: SwipeTemplates)?
     private let weights: [Double]
 
     init(dict: MDict, keys: SwipeKeys, base: SwipeTemplates) {
@@ -57,7 +62,7 @@ public final class SwipeDecoder {
         weights = w.map { $0 / sum }
     }
 
-    public var templateCount: Int { base.count + (extras?.count ?? 0) }
+    public var templateCount: Int { base.count + (second?.templates.count ?? 0) + (extras?.count ?? 0) }
 
     // MARK: - Building
 
@@ -82,10 +87,36 @@ public final class SwipeDecoder {
     /// dictionary. Slow the first time (seconds): call it off the main thread.
     public static func open(dict: MDict, dictBytes: Int, cacheURL: URL, layout: LetterLayout = .qwerty) -> SwipeDecoder? {
         let keys = SwipeKeys(layout: layout)
+        guard let t = templates(dict: dict, dictBytes: dictBytes, cacheURL: cacheURL, keys: keys, layout: layout) else { return nil }
+        return SwipeDecoder(dict: dict, keys: keys, base: t)
+    }
+
+    /// Like [open], and the second language's words too: their paths are made on [layout] (the first language's
+    /// keys; letters without a key there, like ñ, fold to their base key) and kept in their own file.
+    public static func openBlended(
+        dict: MDict, dictBytes: Int, cacheURL: URL, layout: LetterLayout = .qwerty,
+        secondDict: MDict, secondBytes: Int, secondCacheURL: URL
+    ) -> SwipeDecoder? {
+        guard let decoder = open(dict: dict, dictBytes: dictBytes, cacheURL: cacheURL, layout: layout) else { return nil }
+        if let t = templates(dict: secondDict, dictBytes: secondBytes, cacheURL: secondCacheURL, keys: decoder.keys, layout: layout) {
+            decoder.second = (secondDict, t)
+        }
+        return decoder
+    }
+
+    /// The cache file of [language]'s word paths on [layout]: swipe_<id>.bin on its own layout, and
+    /// swipe_<id>@<layout code>.bin on another language's layout (a blend).
+    public static func cacheFileName(language: Language, on layout: LetterLayout) -> String {
+        if layout == language.layout { return "swipe_\(language.id).bin" }
+        return "swipe_\(language.id)@\(String(layout.code, radix: 16)).bin"
+    }
+
+    /// The word paths of [dict] on [keys], read from [cacheURL] (memory-mapped) or built into it first.
+    private static func templates(dict: MDict, dictBytes: Int, cacheURL: URL, keys: SwipeKeys, layout: LetterLayout) -> SwipeTemplates? {
         var identity = SwipeIdentity(dictWords: dict.size, dictBytes: dictBytes, wordLimit: wordLimit)
         identity.layoutCode = layout.code
         if let store = try? ByteStore(mapping: cacheURL.path), let t = SwipeTemplates(store: store), t.identity == identity, t.count > 0 {
-            return SwipeDecoder(dict: dict, keys: keys, base: t)
+            return t
         }
         let fm = FileManager.default
         try? fm.createDirectory(at: cacheURL.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -100,8 +131,8 @@ public final class SwipeDecoder {
         values.isExcludedFromBackup = true
         var url = cacheURL
         try? url.setResourceValues(values)
-        guard let store = try? ByteStore(mapping: cacheURL.path), let t = SwipeTemplates(store: store) else { return nil }
-        return SwipeDecoder(dict: dict, keys: keys, base: t)
+        guard let store = try? ByteStore(mapping: cacheURL.path) else { return nil }
+        return SwipeTemplates(store: store)
     }
 
     /// The user's own known words, swipeable too (small: built in memory).
@@ -150,11 +181,15 @@ public final class SwipeDecoder {
         var top = TopK(preview ? 1 : maxResults)
         let cap = preview ? tuning.previewBucketCap : Int.max
         let g = Gesture(rx: rx, ry: ry, gnx: gnx, gny: gny, length: gLen, minX: minX, minY: minY, maxX: maxX, maxY: maxY)
-        for (set, learned) in [(extras, true), (base, false)] {
-            guard let set else { continue }
+        // The user's own words, the first language, and the second language of a blend.
+        let sets: [(set: SwipeTemplates?, learned: Bool, source: MDict, slot: Int)] = [
+            (extras, true, dict, 0), (base, false, dict, 0), (second?.templates, false, second?.dict ?? dict, 1),
+        ]
+        for item in sets {
+            guard let set = item.set else { continue }
             for a in startKeys {
                 for b in endKeys {
-                    scan(set, learned: learned, bucket: a * keys.count + b, cap: cap, g, kw, &top)
+                    scan(set, learned: item.learned, source: item.source, slot: item.slot, bucket: a * keys.count + b, cap: cap, g, kw, &top)
                 }
             }
         }
@@ -166,7 +201,10 @@ public final class SwipeDecoder {
         let length: Double, minX: Double, minY: Double, maxX: Double, maxY: Double
     }
 
-    private func scan(_ set: SwipeTemplates, learned: Bool, bucket: Int, cap: Int, _ g: Gesture, _ kw: Double, _ top: inout TopK) {
+    private func scan(
+        _ set: SwipeTemplates, learned: Bool, source: MDict, slot: Int, bucket: Int, cap: Int, _ g: Gesture, _ kw: Double,
+        _ top: inout TopK
+    ) {
         let n = SwipeKeys.pointCount
         let from = set.bucketStart(bucket)
         let to = min(set.bucketStart(bucket + 1), from + min(cap, Int.max - from))
@@ -218,9 +256,9 @@ public final class SwipeDecoder {
             let score = geo + lpTerm
             if score > top.threshold {
                 let ref = set.ref(t)
-                let word = learned ? (ref < extraWords.count ? extraWords[ref] : "") : dict.wordOf(ref)
+                let word = learned ? (ref < extraWords.count ? extraWords[ref] : "") : source.wordOf(ref)
                 if !word.isEmpty {
-                    top.offer(Candidate(word: word, id: learned ? -1 : ref, geo: geo, logProb: lp, learned: learned), score: score)
+                    top.offer(Candidate(word: word, id: learned ? -1 : ref, geo: geo, logProb: lp, learned: learned, slot: slot), score: score)
                 }
             }
         }

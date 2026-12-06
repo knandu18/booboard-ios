@@ -5,26 +5,43 @@ import SwiftUI
 import UIKit
 
 /// The keyboard extension. It never asks for Full Access, so iOS gives it no network and no shared storage:
-/// it only reads the text around the cursor and types into the field. Learned words and the chosen language stay
+/// it only reads the text around the cursor and types into the field. Learned words and the chosen languages stay
 /// in its own storage.
 final class KeyboardViewController: UIInputViewController {
     private static let languageKey = "booboard.language"
+    private static let secondLanguageKey = "booboard.language2"
 
     private var language = Language.with(id: UserDefaults.standard.string(forKey: KeyboardViewController.languageKey) ?? "") ?? .english
+    /// The second language typed at the same time (blended), if any: same alphabet as [language].
+    private lazy var secondLanguage: Language? = language.keepingBlend(
+        Language.with(id: UserDefaults.standard.string(forKey: KeyboardViewController.secondLanguageKey) ?? "")
+    )
+    /// Each language keeps its own learned file.
     private var store: LearnedStore?
-    private lazy var model = KeyboardModel(predictor: loadPredictor(for: language), language: language)
+    private var secondStore: LearnedStore?
+    private lazy var model: KeyboardModel = {
+        let predictor = loadPredictor(for: language, second: secondLanguage)
+        if predictor?.second == nil { secondLanguage = nil }
+        return KeyboardModel(predictor: predictor, language: language, second: secondLanguage)
+    }()
     private var host: UIHostingController<KeyboardView>?
     private var saveTimer: Timer?
 
-    /// The language's dictionary (memory-mapped) and the words learned in it. Without a dictionary the keyboard
-    /// still types.
-    private func loadPredictor(for language: Language) -> Predictor? {
+    /// The language's dictionary (memory-mapped) and the words learned in it, plus the second language's when
+    /// blending. Without a dictionary the keyboard still types.
+    private func loadPredictor(for language: Language, second: Language?) -> Predictor? {
         store = LearnedStore.standard(language: language.id)
+        secondStore = second.flatMap { LearnedStore.standard(language: $0.id) }
         guard let path = Bundle.main.path(forResource: language.id, ofType: "mdict"),
               let dict = try? MDict(path: path) else { return nil }
+        var blend: BlendLanguage?
+        if let second, let secondPath = Bundle.main.path(forResource: second.id, ofType: "mdict"),
+           let secondDict = try? MDict(path: secondPath) {
+            blend = BlendLanguage(id: second.id, dict: secondDict, learned: secondStore?.load() ?? LearnedData())
+        }
         return Predictor(
             dict: dict, keyboardWidth: Double(UIScreen.main.bounds.width), learned: store?.load() ?? LearnedData(),
-            layout: language.layout
+            layout: language.layout, second: blend
         )
     }
 
@@ -33,7 +50,14 @@ final class KeyboardViewController: UIInputViewController {
         model.contextBefore = { [weak self] in self?.textDocumentProxy.documentContextBeforeInput }
         model.perform = { [weak self] edits in self?.apply(edits) }
         model.learnedChanged = { [weak self] in self?.scheduleSave() }
-        model.languageChosen = { [weak self] language in self?.switchTo(language) }
+        model.languageChosen = { [weak self] language in
+            guard let self else { return }
+            self.switchTo(language, second: language.keepingBlend(self.secondLanguage))
+        }
+        model.blendChosen = { [weak self] second in
+            guard let self else { return }
+            self.switchTo(self.language, second: second)
+        }
 
         let host = UIHostingController(rootView: KeyboardView(model: model))
         host.view.backgroundColor = .clear
@@ -51,7 +75,7 @@ final class KeyboardViewController: UIInputViewController {
         height.isActive = true
         host.didMove(toParent: self)
         self.host = host
-        prepareSwipe(for: language)
+        prepareSwipe(for: language, second: secondLanguage)
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -79,31 +103,63 @@ final class KeyboardViewController: UIInputViewController {
         model.textChanged()
     }
 
-    /// The user picked another language: save what was learned, load the new one, remember the choice.
-    private func switchTo(_ next: Language) {
+    /// The user picked another language, or added or removed the second one: save what was learned, load the new
+    /// dictionaries and learned words, remember the choice.
+    private func switchTo(_ next: Language, second: Language?) {
         saveNow()
+        let predictor = loadPredictor(for: next, second: second)
+        let blended = predictor?.second == nil ? nil : second
         language = next
-        UserDefaults.standard.set(next.id, forKey: Self.languageKey)
-        model.setPredictor(loadPredictor(for: next), language: next)
-        prepareSwipe(for: next)
+        secondLanguage = blended
+        let defaults = UserDefaults.standard
+        defaults.set(next.id, forKey: Self.languageKey)
+        if let blended {
+            defaults.set(blended.id, forKey: Self.secondLanguageKey)
+        } else {
+            defaults.removeObject(forKey: Self.secondLanguageKey)
+        }
+        model.setPredictor(predictor, language: next, second: blended)
+        prepareSwipe(for: next, second: blended)
     }
 
-    /// Opens the language's swipe word paths, building them the first time (a few seconds, in the background;
-    /// typing works meanwhile). They are kept in the keyboard's own storage and read from the file.
-    private func prepareSwipe(for language: Language) {
+    /// Opens the swipe word paths of the language (and of the second one, on the first one's layout), building them
+    /// the first time (a few seconds, in the background; typing works meanwhile). They are kept in the keyboard's own
+    /// storage and read from the files.
+    private func prepareSwipe(for language: Language, second: Language?) {
         guard let dict = model.engine.predictor?.dict,
               let dictPath = Bundle.main.path(forResource: language.id, ofType: "mdict"),
               let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return }
-        let dictBytes = (try? FileManager.default.attributesOfItem(atPath: dictPath)[.size] as? Int) ?? 0
-        let cache = dir.appendingPathComponent("swipe_\(language.id).bin")
+        let cache = dir.appendingPathComponent(SwipeDecoder.cacheFileName(language: language, on: language.layout))
+        let dictBytes = fileSize(dictPath)
+        let blend: (dict: MDict, bytes: Int, cache: URL)?
+        if let second, let secondDict = model.engine.predictor?.second?.dict,
+           let secondPath = Bundle.main.path(forResource: second.id, ofType: "mdict") {
+            let name = SwipeDecoder.cacheFileName(language: second, on: language.layout)
+            blend = (secondDict, fileSize(secondPath), dir.appendingPathComponent(name))
+        } else {
+            blend = nil
+        }
+        let layout = language.layout
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let decoder = SwipeDecoder.open(dict: dict, dictBytes: dictBytes, cacheURL: cache, layout: language.layout)
+            let decoder: SwipeDecoder?
+            if let blend {
+                decoder = SwipeDecoder.openBlended(
+                    dict: dict, dictBytes: dictBytes, cacheURL: cache, layout: layout,
+                    secondDict: blend.dict, secondBytes: blend.bytes, secondCacheURL: blend.cache
+                )
+            } else {
+                decoder = SwipeDecoder.open(dict: dict, dictBytes: dictBytes, cacheURL: cache, layout: layout)
+            }
             DispatchQueue.main.async {
-                // A slow build for a language the user has since left is dropped.
-                guard let self, self.model.language == language else { return }
+                // A slow build for a language (or pair) the user has since left is dropped.
+                guard let self, self.model.language == language, self.model.secondLanguage == second else { return }
                 self.model.setSwipeDecoder(decoder)
             }
         }
+    }
+
+    private func fileSize(_ path: String) -> Int {
+        (try? FileManager.default.attributesOfItem(atPath: path)[.size] as? Int) ?? 0
     }
 
     /// Email, web-address and number fields get no suggestions; fields with autocorrect off get no autocorrect and
@@ -139,7 +195,8 @@ final class KeyboardViewController: UIInputViewController {
     private func saveNow() {
         saveTimer?.invalidate()
         saveTimer = nil
-        guard let learned = model.engine.predictor?.learned else { return }
-        store?.save(learned)
+        guard let predictor = model.engine.predictor else { return }
+        store?.save(predictor.learned)
+        if let second = predictor.second { secondStore?.save(second.learned) }
     }
 }

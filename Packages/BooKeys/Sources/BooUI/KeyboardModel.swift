@@ -24,6 +24,8 @@ public final class KeyboardModel: ObservableObject {
 
     /// The language being typed: its layout, space-bar name, dictionary and swipe paths.
     @Published public private(set) var language: Language = .english
+    /// A second language typed at the same time (blended): same alphabet as [language], typed on its layout.
+    @Published public private(set) var secondLanguage: Language?
     /// The language list is open (holding the space bar opens it).
     @Published public private(set) var showingLanguages = false
     /// Accents offered by a held letter key.
@@ -36,15 +38,21 @@ public final class KeyboardModel: ObservableObject {
     public var learnedChanged: () -> Void = {}
     /// Called when the user picks another language (the owner loads its dictionary and calls [setPredictor]).
     public var languageChosen: (Language) -> Void = { _ in }
+    /// Called when the user adds a second language to type in (nil: removes it). The owner loads its dictionary and
+    /// calls [setPredictor] with it.
+    public var blendChosen: (Language?) -> Void = { _ in }
 
-    public init(predictor: Predictor? = nil, language: Language = .english) {
+    public init(predictor: Predictor? = nil, language: Language = .english, second: Language? = nil) {
         engine = TypingEngine(predictor: predictor)
         self.language = language
+        secondLanguage = second
     }
 
-    /// The owner loaded [language]: its predictor replaces the old one; swipe waits for its own paths.
-    public func setPredictor(_ predictor: Predictor?, language: Language) {
+    /// The owner loaded [language] (and [second], blended with it): its predictor replaces the old one; swipe waits
+    /// for its own paths.
+    public func setPredictor(_ predictor: Predictor?, language: Language, second: Language? = nil) {
         self.language = language
+        secondLanguage = second
         engine.predictor = predictor
         setSwipeDecoder(nil)
         textChanged()
@@ -65,6 +73,22 @@ public final class KeyboardModel: ObservableObject {
         showingLanguages = false
         guard language != self.language else { return }
         languageChosen(language)
+    }
+
+    /// The + / check button of a language in the list: also type in it, or stop doing that.
+    public func toggleBlend(_ other: Language) {
+        showingLanguages = false
+        guard language.canBlend(with: other) else { return }
+        blendChosen(secondLanguage == other ? nil : other)
+    }
+
+    /// What the space bar says: the language, or both languages while blending.
+    public var spaceLabel: String { Language.spaceLabel(language, secondLanguage) }
+
+    /// The accents a held letter offers: the language's own, plus the second language's while blending.
+    private var accentTable: [String: [String]] {
+        guard let second = secondLanguage else { return language.layout.accents }
+        return language.layout.blendedAccents(with: second.layout)
     }
 
     /// A key was tapped at [point] (key-area points) on a board [width] points wide.
@@ -298,7 +322,7 @@ public final class KeyboardModel: ObservableObject {
         case .space:
             options = []
         case .character(let c) where state.layer == .letters:
-            guard let extra = language.layout.accents[c], !extra.isEmpty else { return }
+            guard let extra = accentTable[c], !extra.isEmpty else { return }
             options = [c] + extra
         default:
             return

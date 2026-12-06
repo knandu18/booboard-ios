@@ -26,7 +26,7 @@ public struct KeyboardView: View {
                 let width = Double(geo.size.width)
                 let rows = Layouts.rows(
                     layer: model.state.layer, shift: model.state.shift, showsGlobe: model.showsGlobe,
-                    layout: model.language.layout, spaceLabel: model.language.name
+                    layout: model.language.layout, spaceLabel: model.spaceLabel
                 )
                 let placed = Metrics.frames(rows: rows, width: width).map { PlacedKey(key: $0.key, rect: $0.rect) }
                 ZStack(alignment: .topLeading) {
@@ -139,28 +139,40 @@ struct LanguageList: View {
                 .accessibilityLabel("Close")
                 .accessibilityIdentifier("lang-close")
             }
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
-                ForEach(Language.all) { language in
-                    let current = language == model.language
-                    Button { model.chooseLanguage(language) } label: {
-                        HStack(spacing: 6) {
-                            Text(language.name)
-                                .font(.system(size: 15, weight: current ? .semibold : .regular))
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.7)
-                            Spacer(minLength: 0)
-                            if current { Image(systemName: "checkmark").font(.system(size: 13, weight: .bold)) }
+            Text("Tap to switch \u{00B7} + to also type in it")
+                .font(.system(size: 12))
+                .foregroundColor(.white.opacity(0.55))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityIdentifier("lang-hint")
+            ScrollView(.vertical, showsIndicators: false) {
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+                    ForEach(Language.all) { language in
+                        let current = language == model.language
+                        let blendable = model.language.canBlend(with: language)
+                        Button { model.chooseLanguage(language) } label: {
+                            HStack(spacing: 6) {
+                                Text(language.name)
+                                    .font(.system(size: 15, weight: current ? .semibold : .regular))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.7)
+                                Spacer(minLength: 0)
+                                if current { Image(systemName: "checkmark").font(.system(size: 13, weight: .bold)) }
+                            }
+                            .foregroundColor(current ? BooColors.ink : .white)
+                            .padding(.leading, 12)
+                            .padding(.trailing, blendable ? 42 : 12)
+                            .frame(maxWidth: .infinity, minHeight: 38)
+                            .background(
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .fill(BlendButton.rowFill(primary: current, second: model.secondLanguage == language))
+                            )
                         }
-                        .foregroundColor(current ? BooColors.ink : .white)
-                        .padding(.horizontal, 12)
-                        .frame(maxWidth: .infinity, minHeight: 38)
-                        .background(
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .fill(current ? BooColors.lime : Color.white.opacity(0.12))
-                        )
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("lang-\(language.id)")
+                        .overlay(alignment: .trailing) {
+                            if blendable { BlendButton(model: model, language: language) }
+                        }
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("lang-\(language.id)")
                 }
             }
         }
@@ -397,6 +409,8 @@ struct KeyCap: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(key.spokenName)
+        // The space bar names the language (or the two languages being blended).
+        .accessibilityValue(key.kind == .space ? key.label : "")
         .accessibilityIdentifier(key.id)
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { model.tap(key) }
