@@ -3,6 +3,36 @@
 import BooKeys
 import SwiftUI
 
+/// One emoji in the grid. Its id is also its accessibility id.
+struct GridCell: Identifiable {
+    let id: String
+    let text: String
+    let name: String
+    let idPrefix: String
+}
+
+/// One line of the emoji grid: a section heading, a note, or a row of emoji.
+struct GridLine: Identifiable {
+    enum Content {
+        case header(EmojiCategory)
+        case note(String)
+        case cells([GridCell])
+    }
+
+    let id: String
+    let content: Content
+
+    static func headerID(_ category: EmojiCategory) -> String { "header-" + category.rawValue }
+
+    /// [cells] cut into rows of [columns].
+    static func rows(of cells: [GridCell], columns: Int, prefix: String) -> [GridLine] {
+        let per = max(1, columns)
+        return stride(from: 0, to: cells.count, by: per).map { start in
+            GridLine(id: "row-\(prefix)-\(start / per)", content: .cells(Array(cells[start..<min(start + per, cells.count)])))
+        }
+    }
+}
+
 /// Where the tone popup goes: above the emoji that was held.
 struct TonePopup: Equatable {
     let item: EmojiItem
@@ -63,6 +93,7 @@ public final class PanelModel: ObservableObject {
 
     /// The emoji each category shows on this iPhone, made once when the catalogue arrives.
     private var sections: [EmojiCategory: [EmojiItem]] = [:]
+    private var lineCache: (columns: Int, lines: [GridLine])?
     private var recentsStore: EmojiRecentsStore?
     private var clipStore = ClipStore()
     private var clipFile: ClipFileStore?
@@ -153,12 +184,33 @@ public final class PanelModel: ObservableObject {
             made[category] = parsed.items(in: category, maxVersion: maxVersion)
         }
         sections = made
+        lineCache = nil
         catalog = parsed
     }
 
-    /// The emoji of a category that this iPhone can draw.
-    func items(in category: EmojiCategory) -> [EmojiItem] {
-        sections[category] ?? []
+    /// The grid as lines: a heading, then rows of [columns] emoji, for every category. The Recent section is made
+    /// from the snapshot; the others are kept until a skin tone changes.
+    func gridLines(columns: Int) -> [GridLine] {
+        let recent = visibleRecents
+        var lines = [GridLine(id: GridLine.headerID(.recent), content: .header(.recent))]
+        if recent.isEmpty {
+            lines.append(GridLine(id: "note-recent", content: .note("Emoji you use show up here.")))
+        } else {
+            let cells = recent.map { GridCell(id: "recent-" + $0, text: $0, name: "recent emoji", idPrefix: "recent-") }
+            lines += GridLine.rows(of: cells, columns: columns, prefix: "recent")
+        }
+        if lineCache?.columns != columns {
+            var rest: [GridLine] = []
+            for category in EmojiCategory.allCases where category != .recent {
+                rest.append(GridLine(id: GridLine.headerID(category), content: .header(category)))
+                let cells = (sections[category] ?? []).map {
+                    GridCell(id: "emoji-" + $0.text, text: shown($0), name: $0.name, idPrefix: "emoji-")
+                }
+                rest += GridLine.rows(of: cells, columns: columns, prefix: category.rawValue)
+            }
+            lineCache = (columns, rest)
+        }
+        return lines + (lineCache?.lines ?? [])
     }
 
     /// What to show for [item]: its form in the tone the user chose for it.
@@ -191,6 +243,7 @@ public final class PanelModel: ObservableObject {
     func chooseTone(_ index: Int) {
         guard let popup = tonePopup, popup.item.choices.indices.contains(index) else { return }
         recents.setTone(index, forBase: popup.item.text)
+        lineCache = nil
         tapEmoji(popup.item.choices[index])
     }
 

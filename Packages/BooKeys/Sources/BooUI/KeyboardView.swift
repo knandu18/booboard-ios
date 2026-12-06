@@ -21,8 +21,8 @@ public struct KeyboardView: View {
     public var body: some View {
         VStack(spacing: 0) {
             SuggestionBar(model: model)
-                .frame(height: CGFloat(Metrics.barHeight))
                 .panelStrip(model.panel)
+                .frame(height: CGFloat(Metrics.barHeight))
             GeometryReader { geo in
                 let width = Double(geo.size.width)
                 let rows = Layouts.rows(
@@ -57,8 +57,8 @@ public struct KeyboardView: View {
                         .accessibilityIdentifier("swipe-status")
                 }
             }
-            .frame(height: CGFloat(Metrics.height))
             .panelBody(model.panel, layout: model.language.layout)
+            .frame(height: CGFloat(Metrics.height))
         }
         .background(GlassBoard())
         .frame(height: CGFloat(Metrics.totalHeight))

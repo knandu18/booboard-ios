@@ -5,15 +5,17 @@ import SwiftUI
 
 // MARK: - Fitting into the keyboard
 
-/// Hides the keys (and the suggestion bar) while the panel is open, so VoiceOver and touches only meet the panel.
+/// While the panel is open the keys (and the suggestion bar) are taken out of the view, so touches and VoiceOver only
+/// meet the panel. Put it before the `.frame(height:)` that sizes the part.
 struct HiddenWhilePanelOpen: ViewModifier {
     @ObservedObject var panel: PanelModel
 
     func body(content: Content) -> some View {
-        content
-            .opacity(panel.isOpen ? 0 : 1)
-            .allowsHitTesting(!panel.isOpen)
-            .accessibilityHidden(panel.isOpen)
+        if panel.isOpen {
+            Color.clear
+        } else {
+            content
+        }
     }
 }
 
@@ -250,10 +252,11 @@ private struct HeaderOffsets: PreferenceKey {
     }
 }
 
-/// The emoji, one section per category under a small heading, scrolling up and down.
+/// The emoji, one section per category under a small heading, scrolling up and down. Every line (a heading or a
+/// row of emoji) is exactly as tall, so jumping to a section lands exactly even though the lines are made lazily.
 struct EmojiGrid: View {
     @ObservedObject var panel: PanelModel
-    private static let columns = [GridItem(.adaptive(minimum: 44, maximum: 56), spacing: 0)]
+    static let lineHeight: CGFloat = 40
 
     var body: some View {
         if panel.catalog == nil {
@@ -262,17 +265,21 @@ struct EmojiGrid: View {
                 .foregroundColor(.white.opacity(0.6))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            grid
+            GeometryReader { geo in
+                grid(columns: max(5, Int(geo.size.width / 46)))
+            }
         }
     }
 
-    private var grid: some View {
-        ScrollViewReader { proxy in
+    private func grid(columns: Int) -> some View {
+        let lines = panel.gridLines(columns: columns)
+        return ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
-                    ForEach(EmojiCategory.allCases, id: \.self) { category in
-                        header(category)
-                        cells(category)
+                    ForEach(lines) { line in
+                        lineView(line, columns: columns)
+                            .frame(height: Self.lineHeight)
+                            .id(line.id)
                     }
                 }
             }
@@ -293,8 +300,31 @@ struct EmojiGrid: View {
     private func jump(_ proxy: ScrollViewProxy) {
         guard let target = panel.pendingSection else { return }
         DispatchQueue.main.async {
-            proxy.scrollTo(target, anchor: .top)
+            proxy.scrollTo(GridLine.headerID(target), anchor: .top)
             panel.pendingSection = nil
+        }
+    }
+
+    @ViewBuilder private func lineView(_ line: GridLine, columns: Int) -> some View {
+        switch line.content {
+        case .header(let category):
+            header(category)
+        case .note(let text):
+            Text(text)
+                .font(.system(size: 13))
+                .foregroundColor(.white.opacity(0.45))
+                .padding(.horizontal, 10)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        case .cells(let cells):
+            HStack(spacing: 0) {
+                ForEach(cells) { cell in
+                    EmojiCell(panel: panel, text: cell.text, name: cell.name, idPrefix: cell.idPrefix)
+                        .frame(maxWidth: .infinity)
+                }
+                ForEach(0..<max(0, columns - cells.count), id: \.self) { _ in
+                    Color.clear.frame(maxWidth: .infinity)
+                }
+            }
         }
     }
 
@@ -303,9 +333,8 @@ struct EmojiGrid: View {
             .font(.system(size: 12, weight: .semibold))
             .foregroundColor(.white.opacity(0.55))
             .padding(.horizontal, 10)
-            .padding(.top, 8)
-            .padding(.bottom, 2)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.bottom, 4)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
             .background(
                 GeometryReader { geo in
                     Color.clear.preference(
@@ -313,33 +342,7 @@ struct EmojiGrid: View {
                     )
                 }
             )
-            .id(category)
             .accessibilityAddTraits(.isHeader)
-    }
-
-    @ViewBuilder private func cells(_ category: EmojiCategory) -> some View {
-        if category == .recent {
-            let recent = panel.visibleRecents
-            if recent.isEmpty {
-                Text("Emoji you use show up here.")
-                    .font(.system(size: 13))
-                    .foregroundColor(.white.opacity(0.45))
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 8)
-            } else {
-                LazyVGrid(columns: Self.columns, spacing: 0) {
-                    ForEach(recent, id: \.self) { text in
-                        EmojiCell(panel: panel, text: text, name: "recent emoji", idPrefix: "recent-")
-                    }
-                }
-            }
-        } else {
-            LazyVGrid(columns: Self.columns, spacing: 0) {
-                ForEach(panel.items(in: category), id: \.text) { item in
-                    EmojiCell(panel: panel, text: panel.shown(item), name: item.name, idPrefix: "emoji-")
-                }
-            }
-        }
     }
 }
 

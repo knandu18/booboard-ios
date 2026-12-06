@@ -66,7 +66,8 @@ final class ScreenshotsEmoji: XCTestCase {
         tap("tab-people")
         sleep(1)
         let wave = waitFor("emoji-👋")
-        wave.press(forDuration: 1.2)
+        shot("32-emoji-people")
+        if wave.exists { wave.press(forDuration: 1.2) }
         if els["tone-5"].waitForExistence(timeout: 5) {
             sleep(1)
             shot("32-emoji-tones")
