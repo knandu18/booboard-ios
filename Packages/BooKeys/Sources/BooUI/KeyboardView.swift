@@ -29,9 +29,13 @@ public struct KeyboardView: View {
                     layout: model.language.layout, spaceLabel: model.language.name
                 )
                 let placed = Metrics.frames(rows: rows, width: width).map { PlacedKey(key: $0.key, rect: $0.rect) }
+                let letterSize = CGFloat(Metrics.letterFontSize(width: width, columns: Metrics.columns(rows: rows)))
                 ZStack(alignment: .topLeading) {
                     ForEach(placed) { item in
-                        KeyCap(key: item.key, shift: model.state.shift, pressed: model.pressed.contains(item.key.id), model: model)
+                        KeyCap(
+                            key: item.key, shift: model.state.shift, pressed: model.pressed.contains(item.key.id), model: model,
+                            letterSize: letterSize
+                        )
                             .frame(width: CGFloat(item.rect.width), height: CGFloat(item.rect.height))
                             .position(x: CGFloat(item.rect.midX), y: CGFloat(item.rect.midY))
                     }
@@ -139,28 +143,30 @@ struct LanguageList: View {
                 .accessibilityLabel("Close")
                 .accessibilityIdentifier("lang-close")
             }
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
-                ForEach(Language.all) { language in
-                    let current = language == model.language
-                    Button { model.chooseLanguage(language) } label: {
-                        HStack(spacing: 6) {
-                            Text(language.name)
-                                .font(.system(size: 15, weight: current ? .semibold : .regular))
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.7)
-                            Spacer(minLength: 0)
-                            if current { Image(systemName: "checkmark").font(.system(size: 13, weight: .bold)) }
+            ScrollView(.vertical, showsIndicators: false) {
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+                    ForEach(Language.all) { language in
+                        let current = language == model.language
+                        Button { model.chooseLanguage(language) } label: {
+                            HStack(spacing: 6) {
+                                Text(language.name)
+                                    .font(.system(size: 15, weight: current ? .semibold : .regular))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.7)
+                                Spacer(minLength: 0)
+                                if current { Image(systemName: "checkmark").font(.system(size: 13, weight: .bold)) }
+                            }
+                            .foregroundColor(current ? BooColors.ink : .white)
+                            .padding(.horizontal, 12)
+                            .frame(maxWidth: .infinity, minHeight: 38)
+                            .background(
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .fill(current ? BooColors.lime : Color.white.opacity(0.12))
+                            )
                         }
-                        .foregroundColor(current ? BooColors.ink : .white)
-                        .padding(.horizontal, 12)
-                        .frame(maxWidth: .infinity, minHeight: 38)
-                        .background(
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .fill(current ? BooColors.lime : Color.white.opacity(0.12))
-                        )
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("lang-\(language.id)")
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("lang-\(language.id)")
                 }
             }
         }
@@ -383,6 +389,8 @@ struct KeyCap: View {
     let shift: Shift
     let pressed: Bool
     let model: KeyboardModel
+    /// Font size of letters (smaller on boards with 11 keys in a row).
+    var letterSize: CGFloat = 23
 
     var body: some View {
         ZStack {
@@ -426,8 +434,10 @@ struct KeyCap: View {
         switch key.kind {
         case .character:
             Text(key.label)
-                .font(.system(size: 23, weight: .regular))
+                .font(.system(size: letterSize, weight: .regular))
                 .foregroundColor(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
         case .shift:
             Image(systemName: shift == .off ? "shift" : (shift == .on ? "shift.fill" : "capslock.fill"))
                 .font(.system(size: 18, weight: .medium))

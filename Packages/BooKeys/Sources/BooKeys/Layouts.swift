@@ -8,12 +8,14 @@ public enum Layouts {
         switch layer {
         case .letters:
             let upper = shift != .off
+            // Shift and delete take 1.5 units, or less when the layout has wider rows (11 letters: 1 unit each).
+            let side = min(1.5, (layout.columns - Double(layout.rows[2].count)) / 2)
+            let shiftKey = Key(id: "key-shift", kind: .shift, label: "", width: side)
+            let backspaceKey = Key(id: "key-delete", kind: .delete, label: "", width: side)
             return [
                 letters(layout.rows[0], upper: upper),
                 letters(layout.rows[1], upper: upper),
-                [Key(id: "key-shift", kind: .shift, label: "", width: 1.5)]
-                    + letters(layout.rows[2], upper: upper)
-                    + [deleteKey],
+                [shiftKey] + letters(layout.rows[2], upper: upper) + [backspaceKey],
                 bottomRow(layerKey: Key(id: "key-123", kind: .layer(.numbers), label: "123", width: 1.25), showsGlobe: showsGlobe, spaceLabel: spaceLabel),
             ]
         case .numbers:

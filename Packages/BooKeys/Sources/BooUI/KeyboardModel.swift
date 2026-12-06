@@ -209,7 +209,7 @@ public final class KeyboardModel: ObservableObject {
                 touches[event.id] = t
                 return
             }
-            let keyWidth = SwipeKeys.unitWidth(width)
+            let keyWidth = SwipeKeys.unitWidth(width, columns: language.layout.columns)
             let othersSwiping = touches.contains { $0.key != event.id && $0.value.swiping }
             if t.length > 0.4 * keyWidth { cancelHold(event.id) }
             if !t.swiping && !t.done && !othersSwiping && t.length > 0.6 * keyWidth && engine.canSwipe && isLetter(t.key) {

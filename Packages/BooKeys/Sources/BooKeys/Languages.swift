@@ -17,6 +17,12 @@ public struct LetterLayout: Equatable, Sendable {
         return h
     }
 
+    /// Key units across the board: 10, or more when a row has more letters (Russian and Ukrainian have 11). The
+    /// shift and delete keys share what the third row leaves (see [Layouts]).
+    public var columns: Double {
+        max(10, Double(rows[0].count), Double(rows[1].count), Double(rows[2].count) + 2)
+    }
+
     private static func row(_ s: String) -> [String] { s.map { String($0) } }
 
     /// Accents of the Android QWERTY layout.
@@ -56,6 +62,18 @@ public struct LetterLayout: Equatable, Sendable {
             "a": ["ä", "á", "à", "â", "å", "ā", "æ"], "s": ["ß", "ś", "š"],
         ]
     )
+
+    /// Russian ЙЦУКЕН (the Android app's jcuken_ru, 11 letters in the first two rows): ё is under е, ъ under ь.
+    public static let jcukenRU = LetterLayout(
+        id: "jcuken_ru", rows: [row("йцукенгшщзх"), row("фывапролджэ"), row("ячсмитьбю")],
+        accents: ["е": ["ё"], "ь": ["ъ"]]
+    )
+
+    /// Ukrainian ЙЦУКЕН (the Android app's jcuken_uk): ґ is under г, ї under і, the apostrophe (U+02BC) under ь.
+    public static let jcukenUK = LetterLayout(
+        id: "jcuken_uk", rows: [row("йцукенгшщзх"), row("фівапролджє"), row("ячсмитьбю")],
+        accents: ["г": ["ґ"], "і": ["ї"], "ь": ["\u{02BC}"]]
+    )
 }
 
 /// A language the keyboard can type, with its layout and dictionary (Dictionaries/<id>.mdict).
@@ -74,6 +92,8 @@ public struct Language: Equatable, Identifiable, Sendable {
         Language(id: "pt-PT", name: "Português (Portugal)", layout: .qwerty),
         Language(id: "id", name: "Bahasa Indonesia", layout: .qwerty),
         Language(id: "fil", name: "Filipino", layout: .qwertyES),
+        Language(id: "ru", name: "Русский", layout: .jcukenRU),
+        Language(id: "uk", name: "Українська", layout: .jcukenUK),
     ]
 
     public static let english = all[0]

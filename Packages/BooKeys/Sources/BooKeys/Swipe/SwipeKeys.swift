@@ -5,6 +5,7 @@
 // Templates are made once on a reference board 390 points wide. A swipe on a board of another width is mapped onto
 // the reference board first: on BooBoard's layout every letter key's centre is x = pad + unit/2 + k * (unit + gap)
 // for a fixed k per key, so the mapping is exact for key centres and stretches the path between them evenly.
+// The unit comes from [Metrics] (10 columns, or 11 for Russian and Ukrainian), like every other place keys sit.
 
 import Foundation
 
@@ -13,12 +14,14 @@ public final class SwipeKeys {
     /// Every swipe and every word path is resampled to this many points.
     public static let pointCount = 64
 
-    /// Letter keys a-z, by index.
+    /// The letter keys of the layout, by index.
     let letters: [Character]
     let centerX: [Double]
     let centerY: [Double]
     /// Width of one letter key on the reference board.
     let keyWidth: Double
+    /// Key units across the board (10, or 11 for Russian and Ukrainian).
+    public let columns: Double
     var count: Int { letters.count }
     private let indexOf: [Character: Int]
 
@@ -28,6 +31,7 @@ public final class SwipeKeys {
         self.layout = layout
         let rows = Layouts.rows(layer: .letters, shift: .off, showsGlobe: false, layout: layout)
         var letters: [Character] = [], xs: [Double] = [], ys: [Double] = []
+        let cols = Metrics.columns(rows: rows)
         for placed in Metrics.frames(rows: rows, width: Self.referenceWidth) {
             guard case .character(let c) = placed.key.kind, let ch = c.first, ch.isLetter else { continue }
             letters.append(ch)
@@ -37,24 +41,25 @@ public final class SwipeKeys {
         self.letters = letters
         centerX = xs
         centerY = ys
-        keyWidth = Self.unit(Self.referenceWidth)
+        columns = cols
+        keyWidth = Self.unit(Self.referenceWidth, columns: cols)
         var map: [Character: Int] = [:]
         for (i, ch) in letters.enumerated() { map[ch] = i }
         indexOf = map
     }
 
-    static func unit(_ width: Double) -> Double {
-        (width - 2 * Metrics.sidePadding - 9 * Metrics.keyGap) / 10
+    static func unit(_ width: Double, columns: Double = 10) -> Double {
+        Metrics.unitWidth(width: width, columns: columns)
     }
 
-    /// Width of one letter key on a board [width] points wide.
-    public static func unitWidth(_ width: Double) -> Double { unit(width) }
+    /// Width of one letter key on a board [width] points wide with [columns] key units across.
+    public static func unitWidth(_ width: Double, columns: Double = 10) -> Double { unit(width, columns: columns) }
 
     /// A point on a board [width] points wide, moved onto the reference board.
-    public static func toReference(_ p: KeyPoint, width: Double) -> KeyPoint {
+    public static func toReference(_ p: KeyPoint, width: Double, columns: Double = 10) -> KeyPoint {
         guard width > 0, abs(width - referenceWidth) > 0.01 else { return p }
         let pad = Metrics.sidePadding, gap = Metrics.keyGap
-        let u = unit(width), uRef = unit(referenceWidth)
+        let u = unit(width, columns: columns), uRef = unit(referenceWidth, columns: columns)
         let k = (p.x - pad - u / 2) / (u + gap)
         return KeyPoint(x: pad + uRef / 2 + k * (uRef + gap), y: p.y)
     }
@@ -83,6 +88,9 @@ public final class SwipeKeys {
 
     private static let ignorable: Set<Character> = ["'", "’", "‘", "ʼ", "`", "-", "‐", "‑", "."]
 
+    /// Cyrillic letters that sit under a neighbour's key (held for): ё under е, ъ under ь, ґ under г, ї under і.
+    private static let cyrillicBase: [Character: Character] = ["ё": "е", "ъ": "ь", "ґ": "г", "ї": "і"]
+
     /// The keys a swipe for [word] passes over: lower case, accents folded unless the letter has its own key,
     /// apostrophes and hyphens skipped, repeated keys collapsed ("hello" -> h e l o). Nil when a letter has no key.
     func path(for word: String) -> [Int]? {
@@ -92,6 +100,10 @@ public final class SwipeKeys {
             if Self.ignorable.contains(ch) { continue }
             // A letter with its own key (ñ on the Spanish layout) uses it; others fold to their base (é -> e).
             if let i = indexOf[ch] {
+                add(i)
+                continue
+            }
+            if let base = Self.cyrillicBase[ch], let i = indexOf[base] {
                 add(i)
                 continue
             }
