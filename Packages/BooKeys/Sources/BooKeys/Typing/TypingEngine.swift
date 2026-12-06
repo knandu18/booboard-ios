@@ -32,6 +32,24 @@ public enum TextContext {
         let previous = currentWord(String(rest))
         return previous.isEmpty ? nil : previous
     }
+
+    /// The last [max] words of the current sentence before the word being typed (oldest first). With two languages
+    /// blended they show which language the sentence is in.
+    public static func sentenceWords(_ before: String?, max: Int = 4) -> [String] {
+        guard let before else { return [] }
+        var rest = String(before.dropLast(currentWord(before).count))
+        let enders: Set<Character> = [".", "!", "?", ";", ":", "\n"]
+        if let end = rest.lastIndex(where: { enders.contains($0) }) { rest = String(rest[rest.index(after: end)...]) }
+        var out: [String] = []
+        while out.count < max {
+            while let last = rest.last, !isWordChar(last) { rest.removeLast() }
+            let word = currentWord(rest)
+            if word.isEmpty { break }
+            out.insert(word, at: 0)
+            rest.removeLast(word.count)
+        }
+        return out
+    }
 }
 
 /// One slot of the suggestion bar.
@@ -169,7 +187,7 @@ public final class TypingEngine {
         guard canSwipe, let decoder = swipeDecoder, let predictor else { return [] }
         let typing = TextContext.currentWord(before)
         let previous = typing.isEmpty ? TextContext.previousWord(before) : typing
-        var words = predictor.rankSwipe(decoder.decode(path, width: width), previous: previous)
+        var words = predictor.rankSwipe(decoder.decode(path, width: width), previous: previous, sentence: sentence(before))
         guard !words.isEmpty else { return [] }
         switch state.shift {
         case .on: words = words.map { TextFold.capitalize($0) }
@@ -228,7 +246,7 @@ public final class TypingEngine {
     }
 
     /// Learned data changed since the last save.
-    public var learnedNeedsSaving: Bool { predictor?.learned.dirty ?? false }
+    public var learnedNeedsSaving: Bool { predictor?.learnedDirty ?? false }
 
     /// Call after every change to the text: updates shift and the bar.
     public func textChanged(before: String?) {
@@ -251,7 +269,7 @@ public final class TypingEngine {
                 return
             }
             let previous = KeyboardState.startsSentence(before) ? nil : TextContext.previousWord(before)
-            let p = predictor.predictNext(previous: previous, max: 3).map { BarItem($0.text, role: .prediction) }
+            let p = predictor.predictNext(previous: previous, max: 3, sentence: sentence(before)).map { BarItem($0.text, role: .prediction) }
             bar = [p.count > 1 ? p[1] : nil, p.first, p.count > 2 ? p[2] : nil]
             return
         }
@@ -278,8 +296,14 @@ public final class TypingEngine {
             previous: TextContext.previousWord(before),
             taps: wordTaps,
             startOfSentence: KeyboardState.startsSentence(head),
-            autocorrect: autocorrectEnabled
+            autocorrect: autocorrectEnabled,
+            sentence: sentence(before)
         )
+    }
+
+    /// The words of the sentence so far, for telling which of two blended languages it is in (none for one language).
+    private func sentence(_ before: String?) -> [String] {
+        predictor?.isBlending == true ? TextContext.sentenceWords(before) : []
     }
 
     private func autoCorrection(for word: String, before: String?) -> String? {
