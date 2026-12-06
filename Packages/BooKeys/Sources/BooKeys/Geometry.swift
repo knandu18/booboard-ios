@@ -38,10 +38,33 @@ public enum Metrics {
         (height - topPadding - bottomPadding - 3 * rowGap) / 4
     }
 
+    /// How many key units fit across the board: the widest row with a fixed width (shift and delete count too), but
+    /// never fewer than 10. The Latin layouts have 10; Russian and Ukrainian have 11 letters in a row.
+    public static func columns(rows: [[Key]]) -> Double {
+        var widest = 10.0
+        for row in rows where !row.contains(where: { $0.width <= 0 }) {
+            let sum = row.reduce(0.0) { $0 + $1.width }
+            widest = max(widest, (sum * 1000).rounded() / 1000)
+        }
+        return widest
+    }
+
+    /// Width of one key unit on a board [width] points wide with [columns] units across.
+    public static func unitWidth(width: Double, columns: Double) -> Double {
+        let room = max(0, width - 2 * sidePadding)
+        return max(0, (room - (columns - 1) * keyGap) / columns)
+    }
+
+    /// Font size of the letters on the keys: 23 points, smaller when the keys get narrow (more than 10 columns).
+    public static func letterFontSize(width: Double, columns: Double) -> Double {
+        guard columns > 10 else { return 23 }
+        return min(23, unitWidth(width: width, columns: columns) * 0.72)
+    }
+
     /// Where each key goes on a board [width] points wide. Rows narrower than the board are centred.
     public static func frames(rows: [[Key]], width: Double) -> [(key: Key, rect: KeyRect)] {
         let room = max(0, width - 2 * sidePadding)
-        let unit = max(0, (room - 9 * keyGap) / 10)
+        let unit = unitWidth(width: width, columns: columns(rows: rows))
         func fixedWidth(_ units: Double) -> Double { units * unit + max(0, units - 1) * keyGap }
 
         var out: [(key: Key, rect: KeyRect)] = []

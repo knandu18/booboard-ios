@@ -30,9 +30,13 @@ public struct KeyboardView: View {
                     layout: model.language.layout, spaceLabel: model.spaceLabel
                 )
                 let placed = Metrics.frames(rows: rows, width: width).map { PlacedKey(key: $0.key, rect: $0.rect) }
+                let letterSize = CGFloat(Metrics.letterFontSize(width: width, columns: Metrics.columns(rows: rows)))
                 ZStack(alignment: .topLeading) {
                     ForEach(placed) { item in
-                        KeyCap(key: item.key, shift: model.state.shift, pressed: model.pressed.contains(item.key.id), model: model)
+                        KeyCap(
+                            key: item.key, shift: model.state.shift, pressed: model.pressed.contains(item.key.id), model: model,
+                            letterSize: letterSize
+                        )
                             .frame(width: CGFloat(item.rect.width), height: CGFloat(item.rect.height))
                             .position(x: CGFloat(item.rect.midX), y: CGFloat(item.rect.midY))
                     }
@@ -397,6 +401,8 @@ struct KeyCap: View {
     let shift: Shift
     let pressed: Bool
     let model: KeyboardModel
+    /// Font size of letters (smaller on boards with 11 keys in a row).
+    var letterSize: CGFloat = 23
 
     var body: some View {
         ZStack {
@@ -442,8 +448,10 @@ struct KeyCap: View {
         switch key.kind {
         case .character:
             Text(key.label)
-                .font(.system(size: 23, weight: .regular))
+                .font(.system(size: letterSize, weight: .regular))
                 .foregroundColor(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
         case .shift:
             Image(systemName: shift == .off ? "shift" : (shift == .on ? "shift.fill" : "capslock.fill"))
                 .font(.system(size: 18, weight: .medium))

@@ -152,7 +152,7 @@ public final class SwipeDecoder {
         // Onto the reference board; drop points closer than half a point to the previous one.
         var xs: [Double] = [], ys: [Double] = []
         for p in path {
-            let r = SwipeKeys.toReference(p, width: width)
+            let r = SwipeKeys.toReference(p, width: width, columns: keys.columns)
             if let lx = xs.last, let ly = ys.last, (r.x - lx) * (r.x - lx) + (r.y - ly) * (r.y - ly) < 0.25 { continue }
             xs.append(r.x)
             ys.append(r.y)

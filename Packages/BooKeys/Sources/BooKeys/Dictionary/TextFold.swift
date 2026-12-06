@@ -21,6 +21,10 @@ public enum TextFold {
                 out += special
             } else if ch.isASCII {
                 out.append(ch)
+            } else if let first = ch.unicodeScalars.first, !Self.isLatin(first) {
+                // Other scripts keep their letters (Cyrillic й and ё are letters of their own, as in the Android
+                // app's dictionaries); only stray combining marks, such as a stress accent, go.
+                out.unicodeScalars.append(contentsOf: ch.unicodeScalars.filter { !(0x300...0x36F).contains($0.value) })
             } else {
                 // Strip combining marks: é -> e.
                 let base = String(ch).decomposedStringWithCanonicalMapping.unicodeScalars
@@ -29,6 +33,11 @@ public enum TextFold {
             }
         }
         return out
+    }
+
+    /// Latin letters, with their accents (Basic Latin to IPA, and Latin Extended Additional).
+    private static func isLatin(_ scalar: Unicode.Scalar) -> Bool {
+        scalar.value < 0x250 || (0x1E00...0x1EFF).contains(scalar.value)
     }
 
     public enum CasePattern: Equatable {
