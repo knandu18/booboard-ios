@@ -64,14 +64,15 @@ struct ClipboardTab: View {
             Image(systemName: "doc.on.clipboard")
                 .font(.system(size: 26))
                 .foregroundColor(.white.opacity(0.35))
+                .accessibilityHidden(true)
             Text("BooBoard keeps its own private clipboard. Select text in any app, tap Copy, and it shows up here to paste. It never leaves this keyboard.")
                 .font(.system(size: 13))
                 .foregroundColor(.white.opacity(0.6))
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 24)
+                .accessibilityIdentifier("clip-empty")
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .accessibilityIdentifier("clip-empty")
     }
 
     private var list: some View {

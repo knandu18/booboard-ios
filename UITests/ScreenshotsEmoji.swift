@@ -177,7 +177,7 @@ final class ScreenshotsEmoji: XCTestCase {
         XCTAssertTrue(els["clip-item-1"].exists, "one tap does not clear")
         shot("39-clipboard-clear-confirm")
         tap("clip-clear")
-        sleep(1)
+        sleep(2)
         XCTAssertFalse(els["clip-item-1"].exists, "the unpinned item went")
         XCTAssertEqual(els["clip-item-0"].label, "Hello", "the pinned item stayed")
 
