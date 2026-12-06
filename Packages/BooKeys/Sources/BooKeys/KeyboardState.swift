@@ -45,6 +45,9 @@ public struct KeyboardState: Equatable, Sendable {
         case .globe:
             return [.nextKeyboard]
 
+        case .emoji:
+            return []   // the panel opens in the view; nothing is typed
+
         case .shift:
             if shift == .locked {
                 shift = .off

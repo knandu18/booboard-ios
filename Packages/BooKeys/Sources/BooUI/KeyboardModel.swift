@@ -40,6 +40,7 @@ public final class KeyboardModel: ObservableObject {
     public init(predictor: Predictor? = nil, language: Language = .english) {
         engine = TypingEngine(predictor: predictor)
         self.language = language
+        wirePanels()
     }
 
     /// The owner loaded [language]: its predictor replaces the old one; swipe waits for its own paths.
@@ -70,11 +71,15 @@ public final class KeyboardModel: ObservableObject {
     /// A key was tapped at [point] (key-area points) on a board [width] points wide.
     public func tap(_ key: Key, at point: KeyPoint? = nil, width: Double? = nil) {
         closeForgetStrip()
+        if key.kind == .emoji {
+            panel.openEmoji()
+            return
+        }
         if let width { engine.predictor?.setKeyboardWidth(width) }
         let edits = engine.press(key, at: point, before: contextBefore(), now: CACurrentMediaTime())
         if !edits.isEmpty { perform(edits) }
         switch key.kind {
-        case .shift, .layer, .globe: break
+        case .shift, .layer, .globe, .emoji: break
         default: engine.textChanged(before: contextBefore())
         }
         sync()
@@ -343,6 +348,33 @@ public final class KeyboardModel: ObservableObject {
     private func stopDeleting() {
         deleteTimer?.invalidate()
         deleteTimer = nil
+    }
+
+    // MARK: - Panels
+
+    /// The emoji and clipboard panel that replaces the keys (see PanelModel). The owner gives it its files and the
+    /// closures that read the selected text and the kind of field.
+    public let panel = PanelModel()
+
+    private func wirePanels() {
+        panel.insert = { [weak self] text in self?.insertFromPanel(text) }
+        panel.deleteBackward = { [weak self] in
+            self?.tap(Key(id: "key-delete", kind: .delete, label: "", width: 1.5))
+        }
+        panel.languageID = { [weak self] in self?.language.id ?? "en" }
+        panel.backToLetters = { [weak self] in
+            self?.tap(Key(id: "key-abc", kind: .layer(.letters), label: "ABC", width: 1.25))
+            self?.textChanged()
+        }
+    }
+
+    /// Text from the panel (an emoji or a pasted clip) goes into the field. It is not a typed word, so nothing is
+    /// learned from it, but shift and suggestions are refreshed.
+    private func insertFromPanel(_ text: String) {
+        closeForgetStrip()
+        perform([.insert(text)])
+        engine.textChanged(before: contextBefore())
+        sync()
     }
 
     /// For the app's preview: fixed words in the bar.

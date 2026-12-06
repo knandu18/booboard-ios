@@ -34,6 +34,7 @@ final class KeyboardViewController: UIInputViewController {
         model.perform = { [weak self] edits in self?.apply(edits) }
         model.learnedChanged = { [weak self] in self?.scheduleSave() }
         model.languageChosen = { [weak self] language in self?.switchTo(language) }
+        PanelWiring.attach(model.panel, proxy: { [weak self] in self?.textDocumentProxy })
 
         let host = UIHostingController(rootView: KeyboardView(model: model))
         host.view.backgroundColor = .clear
@@ -56,6 +57,7 @@ final class KeyboardViewController: UIInputViewController {
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        model.panel.close()
         readField()
         model.textChanged()
         model.refreshSwipeWords()
@@ -64,6 +66,7 @@ final class KeyboardViewController: UIInputViewController {
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         saveNow()
+        model.panel.saveNow()
     }
 
     override func viewWillLayoutSubviews() {

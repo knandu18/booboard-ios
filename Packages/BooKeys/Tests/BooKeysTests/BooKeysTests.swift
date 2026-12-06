@@ -98,16 +98,16 @@ final class KeyboardStateTests: XCTestCase {
 final class LayoutTests: XCTestCase {
     func testLetterRows() {
         let rows = Layouts.rows(layer: .letters, shift: .off, showsGlobe: false)
-        XCTAssertEqual(rows.map(\.count), [10, 9, 9, 3])
+        XCTAssertEqual(rows.map(\.count), [10, 9, 9, 4])
         XCTAssertEqual(rows[0].first?.id, "key-q")
-        XCTAssertEqual(rows[3].map(\.id), ["key-123", "key-space", "key-enter"])
+        XCTAssertEqual(rows[3].map(\.id), ["key-123", "key-emoji", "key-space", "key-enter"])
     }
 
     func testShiftShowsCapitals() {
         let rows = Layouts.rows(layer: .letters, shift: .on, showsGlobe: true)
         XCTAssertEqual(rows[0][0].label, "Q")
         XCTAssertEqual(rows[0][0].id, "key-q")
-        XCTAssertEqual(rows[3].map(\.id), ["key-123", "key-globe", "key-space", "key-enter"])
+        XCTAssertEqual(rows[3].map(\.id), ["key-123", "key-emoji", "key-globe", "key-space", "key-enter"])
     }
 
     func testIds() {

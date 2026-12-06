@@ -15,6 +15,8 @@ public enum KeyKind: Equatable, Hashable, Sendable {
     /// Types this text. Letters are stored in lower case; shift decides the case.
     case character(String)
     case shift, delete, space, enter, globe
+    /// Opens the emoji and clipboard panel.
+    case emoji
     /// Shows another set of keys.
     case layer(Layer)
 }
@@ -53,6 +55,7 @@ public struct Key: Equatable, Hashable, Identifiable, Sendable {
         case .space: return "space"
         case .enter: return "return"
         case .globe: return "next keyboard"
+        case .emoji: return "emoji"
         case .layer: return label
         }
     }

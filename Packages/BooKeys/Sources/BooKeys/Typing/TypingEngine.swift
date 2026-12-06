@@ -153,7 +153,7 @@ public final class TypingEngine {
             commit(word, before: before)
             return state.press(key.kind, before: before, at: now)
 
-        case .shift, .layer, .globe:
+        case .shift, .layer, .globe, .emoji:
             return state.press(key.kind, before: before, at: now)
         }
     }

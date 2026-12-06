@@ -49,6 +49,7 @@ public enum Layouts {
     // MARK: - Pieces
 
     private static let deleteKey = Key(id: "key-delete", kind: .delete, label: "", width: 1.5)
+    private static let emojiKey = Key(id: "key-emoji", kind: .emoji, label: "", width: 1.25)
     private static let abcKey = Key(id: "key-abc", kind: .layer(.letters), label: "ABC", width: 1.25)
 
     private static func letters(_ row: [String], upper: Bool) -> [Key] {
@@ -62,7 +63,7 @@ public enum Layouts {
     }
 
     private static func bottomRow(layerKey: Key, showsGlobe: Bool, spaceLabel: String) -> [Key] {
-        var row = [layerKey]
+        var row = [layerKey, emojiKey]
         if showsGlobe { row.append(Key(id: "key-globe", kind: .globe, label: "", width: 1.25)) }
         row.append(Key(id: "key-space", kind: .space, label: spaceLabel, width: 0))
         row.append(Key(id: "key-enter", kind: .enter, label: "return", width: 2.25))

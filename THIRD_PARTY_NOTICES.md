@@ -48,3 +48,21 @@ Built by the Android app's `tool/build_dictionary.dart` from the HeliBoard / aos
   https://github.com/joaohcopetti/aosp-dict-pt-br-patched. AOSP is Apache-2.0, but that repository states no
   licence for the patched list; its licence is still to be confirmed (the same open item as in the Android app).
 - Layout letters and accent lists follow the Android app's `assets/layouts/` (qwerty, qwerty_es, azerty, qwertz).
+
+## Emoji
+
+Every file in `Emoji/` is made from the Android app's emoji data (https://github.com/knandu18/booboard,
+`assets/emoji/`) by a one-off script that only rewrites it as plain text the keyboard reads without any library:
+
+- `emoji_items.tsv`: 2,338 base emoji with their Emoji/Unicode version, group, English name and five skin-tone forms.
+- `emoji_keywords_<language>.txt` for en, es, fr, de, pt (used for pt-BR and pt-PT), id, fil, ru and uk: keyword lists
+  and short names. For the Latin-script languages an accent-free copy of each keyword is added, so "corazon" finds
+  "corazón".
+- Sources: Unicode Emoji 18.0 `emoji-test.txt` (https://unicode.org/Public/emoji/latest/emoji-test.txt, file dated
+  2026-04-30) and the CLDR release-49 annotations (`common/annotations` and `common/annotationsDerived`,
+  https://github.com/unicode-org/cldr/tree/release-49, published 2026-10-21).
+- Licence: Unicode License v3 (https://www.unicode.org/license.txt). Unicode, CLDR and their data are copyright
+  Unicode, Inc. and licensed under that licence, which is compatible with GPL-3.0-or-later.
+- Modifications: reshaped only (skin-tone forms grouped under their base emoji, keywords indexed, tone forms
+  folded into their base emoji). The keyboard hides emoji that the running iOS cannot draw yet.
+- Nothing is downloaded at runtime: the keyboard has no network code.

@@ -51,6 +51,9 @@ targets:
       # One dictionary per language (see THIRD_PARTY_NOTICES.md), read memory-mapped.
       - path: Dictionaries
         buildPhase: resources
+      # Emoji and their keywords (see THIRD_PARTY_NOTICES.md).
+      - path: Emoji
+        buildPhase: resources
     dependencies:
       - package: BooKeys
         product: BooKeys

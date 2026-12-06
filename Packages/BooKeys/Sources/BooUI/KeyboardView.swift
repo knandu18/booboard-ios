@@ -22,6 +22,7 @@ public struct KeyboardView: View {
         VStack(spacing: 0) {
             SuggestionBar(model: model)
                 .frame(height: CGFloat(Metrics.barHeight))
+                .panelStrip(model.panel)
             GeometryReader { geo in
                 let width = Double(geo.size.width)
                 let rows = Layouts.rows(
@@ -57,6 +58,7 @@ public struct KeyboardView: View {
                 }
             }
             .frame(height: CGFloat(Metrics.height))
+            .panelBody(model.panel, layout: model.language.layout)
         }
         .background(GlassBoard())
         .frame(height: CGFloat(Metrics.totalHeight))
@@ -438,6 +440,10 @@ struct KeyCap: View {
                 .foregroundColor(.white)
         case .globe:
             Image(systemName: "globe")
+                .font(.system(size: 18, weight: .medium))
+                .foregroundColor(.white)
+        case .emoji:
+            Image(systemName: "face.smiling")
                 .font(.system(size: 18, weight: .medium))
                 .foregroundColor(.white)
         case .enter:
